@@ -69,6 +69,14 @@ const pageSelectionState = (table: {getIsAllPageRowsSelected(): boolean; getIsSo
     return table.getIsSomePageRowsSelected() ? 'mixed' : false;
 };
 
+const shallowEqual = (a: unknown, b: unknown): boolean => {
+    if (Object.is(a, b)) return true;
+    if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length
+        && keys.every((key) => Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+};
+
 const selectionColumn = <TData extends RowData>(): GridColumnDef<TData> => ({
     id: SELECT_COLUMN_ID,
     header: ({table}) => (
@@ -438,41 +446,22 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     useEffect(() => {
         onSelectionChangeRef.current = onSelectionChange;
     });
-    const isFirstRender = useRef(true);
-    useEffect(() => {
-        if (isFirstRender.current) {
-            isFirstRender.current = false;
-            return;
-        }
-        if (!getRowId && !serverSide) onSelectionChangeRef.current?.([]);
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- only a row count change clears the selection
-    }, [data.length]);
-    const isFirstPageSortRender = useRef(true);
-    useEffect(() => {
-        if (isFirstPageSortRender.current) {
-            isFirstPageSortRender.current = false;
-            return;
-        }
-        if (!getRowId && serverSide) onSelectionChangeRef.current?.([]);
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- only a page or sort change clears the selection
-    }, [pageSortKey]);
 
     // Server-side mode only sees one page of rows at a time, so remember each row seen to report selected rows
     // that are on other pages.
     const knownRows = useRef(new Map<string, TData>());
-    const selectedRows = (selection: RowSelectionState): TData[] => {
+    const selectedEntries = (selection: RowSelectionState): [string, TData][] => {
         const coreRows = table.getCoreRowModel().rows;
-        if (!serverSide) return coreRows.filter((row) => selection[row.id]).map((row) => row.original);
+        if (!serverSide) return coreRows.filter((row) => selection[row.id]).map((row) => [row.id, row.original]);
         coreRows.forEach((row) => knownRows.current.set(row.id, row.original));
         return Object.keys(selection)
             .filter((id) => selection[id] && knownRows.current.has(id))
-            .map((id) => knownRows.current.get(id) as TData);
+            .map((id) => [id, knownRows.current.get(id) as TData]);
     };
 
     const handleRowSelectionChange = (updater: Updater<RowSelectionState>) => {
         const next = typeof updater === 'function' ? updater(rowSelection) : updater;
         setRowSelection(next);
-        onSelectionChange?.(selectedRows(next));
     };
 
     const allColumns = useMemo<GridColumnDef<TData>[]>(
@@ -515,17 +504,20 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         // autoResetPageIndex: false, // turn off page index reset when sorting or filtering
     });
 
-    // With stable ids the selection survives a data change, so tell the consumer which rows it now maps to.
-    const isFirstDataRender = useRef(true);
+    // Tell the consumer which rows are selected, but only when that has changed (a different set of rows, or a
+    // row whose fields changed). Comparing by value, not by data reference, means a consumer that passes a new
+    // array each render cannot trigger an update loop.
+    const lastReported = useRef<[string, TData][]>([]);
     useEffect(() => {
-        if (isFirstDataRender.current) {
-            isFirstDataRender.current = false;
-            return;
-        }
-        if (!getRowId) return;
-        onSelectionChangeRef.current?.(selectedRows(rowSelection));
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- report when the data changes, not on every selection change
-    }, [data]);
+        const entries = selectable ? selectedEntries(rowSelection) : [];
+        const last = lastReported.current;
+        const unchanged = entries.length === last.length
+            && entries.every(([id, row], i) => id === last[i][0] && shallowEqual(row, last[i][1]));
+        if (unchanged) return;
+        lastReported.current = entries;
+        onSelectionChangeRef.current?.(entries.map(([, row]) => row));
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- runs after every render and compares by value itself
+    });
 
     // v9 caches header groups and row models internally and re-renders on state change
     const headerGroups = table.getHeaderGroups();

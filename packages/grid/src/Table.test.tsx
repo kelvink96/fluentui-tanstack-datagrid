@@ -2,6 +2,7 @@ import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import {FluentProvider, webLightTheme} from '@fluentui/react-components';
 import {axe} from 'vitest-axe';
+import {useState} from 'react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Table} from './Table';
 import type {GridColumnDef} from './gridFeatures';
@@ -858,6 +859,35 @@ describe('Table', () => {
             expect(screen.getAllByRole('row')[2]).toHaveAttribute('aria-selected', 'true');
             await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
             expect(onSelectionChange).toHaveBeenLastCalledWith([server[10]]);
+        });
+    });
+
+    describe('selection reporting', () => {
+        it('does not loop when the consumer passes a new data array and stores the selection on every render', async () => {
+            const user = userEvent.setup();
+            const onReport = vi.fn();
+            const Consumer = () => {
+                const [, setSelected] = useState<Row[]>([]);
+                return (
+                    <FluentProvider theme={webLightTheme}>
+                        <Table
+                            data={[...data]}
+                            columns={columns}
+                            selectable
+                            getRowId={(r) => r.name}
+                            onSelectionChange={(rows) => {
+                                onReport(rows);
+                                setSelected(rows);
+                            }}
+                        />
+                    </FluentProvider>
+                );
+            };
+            render(<Consumer/>);
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+
+            expect(onReport).toHaveBeenCalledTimes(1);
+            expect(onReport).toHaveBeenLastCalledWith([data[1]]);
         });
     });
 
