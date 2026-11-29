@@ -119,6 +119,7 @@ Use `GridColumnDef<TData>` for column definitions rather than TanStack's `Column
 | `selectable` | `boolean` | `false` | Adds a checkbox column. Rows expose `aria-selected`, and the header checkbox selects every row on the current page. |
 | `onSelectionChange` | `(rows: TData[]) => void` | none | Called with the data of all selected rows, including other pages. The selection is cleared (called with `[]`) when the row count changes. |
 | `getRowId` | `(row: TData, index: number) => string` | row index | Stable id per row. Selection then follows the row when the data is reordered or refetched, and `onSelectionChange` is called with the selected rows of the new data. Without it, the selection is cleared when the row count changes. |
+| `showColumnMenu` | `boolean` | `false` | Shows a "Columns" menu above the table with one checkbox per column to show or hide it. `aria-colcount` and `aria-colindex` follow the visible columns. The selection column is never listed. |
 
 ## Keyboard and accessibility
 

@@ -121,6 +121,11 @@ export const SelectableWithRowIds: Story = {
     args: {selectable: true, onSelectionChange: fn(), initialPageSize: 5, getRowId: (row) => String(row.id)},
 }
 
+/** A Columns menu above the table shows and hides columns. The selection column is never listed. */
+export const ColumnMenu: Story = {
+    args: {showColumnMenu: true, selectable: true, initialPageSize: 5},
+}
+
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */
 export const DarkTheme: Story = {
     globals: {theme: 'dark'},

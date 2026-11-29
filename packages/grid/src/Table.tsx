@@ -2,6 +2,11 @@ import {
     Button,
     Checkbox,
     makeStyles,
+    Menu,
+    MenuItemCheckbox,
+    MenuList,
+    MenuPopover,
+    MenuTrigger,
     Select,
     tokens,
     SpinButton,
@@ -16,10 +21,10 @@ import {
     Tag,
     Text
 } from '@fluentui/react-components';
-import {ArrowNextFilled, ArrowPreviousFilled, ChevronLeftFilled, ChevronRightFilled} from '@fluentui/react-icons';
+import {ArrowNextFilled, TableSettingsRegular, ArrowPreviousFilled, ChevronLeftFilled, ChevronRightFilled} from '@fluentui/react-icons';
 import {memo, ReactElement, useCallback, useEffect, useMemo, useRef, useState} from "react";
 
-import {flexRender, PaginationState, Row, RowData, RowSelectionState, Updater, useTable} from '@tanstack/react-table';
+import {Cell, flexRender, PaginationState, Row, RowData, RowSelectionState, Updater, useTable} from '@tanstack/react-table';
 import {Empty} from './Empty';
 import {Flex} from './Flex';
 import {gridFeatures, GridColumnDef, GridFeatures} from './gridFeatures';
@@ -51,6 +56,7 @@ const selectionColumn = <TData extends RowData>(): GridColumnDef<TData> => ({
         />
     ),
     enableSorting: false,
+    enableHiding: false,
     cell: ({row, table}) => (
         // Keeps a checkbox click from also counting as a row click.
         <span onClick={(e) => e.stopPropagation()}>
@@ -72,6 +78,11 @@ const useStyles = makeStyles({
     },
     body: {
         position: 'relative'
+    },
+    toolbar: {
+        display: 'flex',
+        justifyContent: 'flex-end',
+        marginBottom: '8px'
     },
     scroller: {
         overflowX: 'auto'
@@ -137,6 +148,8 @@ export type TableProps<TData extends RowData> = Omit<FluentTableProps, 'children
      * count changes. Only used with `selectable`.
      */
     getRowId?: (row: TData, index: number) => string;
+    /** Shows a "Columns" menu above the table for showing and hiding columns. Defaults to `false`. */
+    showColumnMenu?: boolean;
 };
 
 type TableRowProps<TData extends RowData> = {
@@ -145,9 +158,11 @@ type TableRowProps<TData extends RowData> = {
     index: number;
     /** `undefined` when rows are not selectable. Passed down so the memoized row re-renders when it changes. */
     selected?: boolean;
+    /** Passed down so the memoized row re-renders when columns are shown or hidden. */
+    cells: Cell<GridFeatures, TData>[];
 };
 
-const TableDataRow = <TData extends RowData>({row, onClick, index, selected}: TableRowProps<TData>): ReactElement => {
+const TableDataRow = <TData extends RowData>({row, onClick, index, selected, cells}: TableRowProps<TData>): ReactElement => {
     const styles = useStyles();
     const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
         // Ignore keys pressed on controls inside the row (buttons, menus, ...).
@@ -168,7 +183,7 @@ const TableDataRow = <TData extends RowData>({row, onClick, index, selected}: Ta
             aria-selected={selected}
             className={onClick ? styles.focusVisible : undefined}
         >
-            {row.getAllCells().map((cell, cellIndex) => (
+            {cells.map((cell, cellIndex) => (
                 <TableCell
                     key={cell.id}
                     aria-colindex={cellIndex + 1}
@@ -199,6 +214,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         selectable = false,
         onSelectionChange,
         getRowId,
+        showColumnMenu = false,
         ...others
     } = props;
     const [{pageIndex, pageSize}, setPagination] = useState<PaginationState>({
@@ -318,7 +334,9 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
 
     const styles = useStyles();
 
-    const dataColumnCount = table.getAllLeafColumns().length - (selectable ? 1 : 0);
+    const visibleColumnCount = table.getVisibleLeafColumns().length;
+    const dataColumnCount = visibleColumnCount - (selectable ? 1 : 0);
+    const hideableColumns = table.getAllLeafColumns().filter((column) => column.getCanHide());
     const minTableWidth = dataColumnCount * MIN_COLUMN_WIDTH_PX + (selectable ? SELECT_COLUMN_WIDTH_PX : 0);
 
     if (data.length === 0 && !loading) {
@@ -332,13 +350,36 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             aria-label="Data table with pagination"
             onKeyDown={handleTableKeyDown}
         >
+            {showColumnMenu && (
+                <div className={styles.toolbar}>
+                    <Menu
+                        checkedValues={{visible: hideableColumns.filter((c) => c.getIsVisible()).map((c) => c.id)}}
+                        onCheckedValueChange={(_e, {checkedItems}) => {
+                            hideableColumns.forEach((column) => column.toggleVisibility(checkedItems.includes(column.id)));
+                        }}
+                    >
+                        <MenuTrigger disableButtonEnhancement>
+                            <Button appearance="subtle" icon={<TableSettingsRegular/>}>Columns</Button>
+                        </MenuTrigger>
+                        <MenuPopover>
+                            <MenuList>
+                                {hideableColumns.map((column) => (
+                                    <MenuItemCheckbox key={column.id} name="visible" value={column.id}>
+                                        {typeof column.columnDef.header === 'string' ? column.columnDef.header : column.id}
+                                    </MenuItemCheckbox>
+                                ))}
+                            </MenuList>
+                        </MenuPopover>
+                    </Menu>
+                </div>
+            )}
             <div className={styles.body}>
                 <div className={styles.scroller}>
                 <FluentTable
                     {...others}
                     style={{minWidth: `${minTableWidth}px`, ...others.style}}
                     aria-rowcount={table.getRowCount() + headerGroups.length}
-                    aria-colcount={table.getAllLeafColumns().length}
+                    aria-colcount={visibleColumnCount}
                     aria-busy={loading}
                 >
                     <TableHeader>
@@ -384,6 +425,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                     index={index}
                                     onClick={onRowClick}
                                     selected={selectable ? row.getIsSelected() : undefined}
+                                    cells={row.getVisibleCells()}
                                 />
                             )
                         )}

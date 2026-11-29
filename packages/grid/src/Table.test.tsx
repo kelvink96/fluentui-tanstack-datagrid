@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {FluentProvider, webLightTheme} from '@fluentui/react-components';
 import {axe} from 'vitest-axe';
@@ -502,6 +502,88 @@ describe('Table', () => {
 
             expect(screen.getAllByRole('row')[2]).toHaveAttribute('aria-selected', 'true');
             expect(names(1)[1]).toBe('Carol');
+        });
+    });
+    describe('column visibility menu', () => {
+        const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+            await user.click(screen.getByRole('button', {name: 'Columns'}));
+            return screen.findByRole('menu');
+        };
+
+        it('is not shown by default', () => {
+            renderTable();
+            expect(screen.queryByRole('button', {name: 'Columns'})).not.toBeInTheDocument();
+        });
+
+        it('lists one checked checkbox per column', async () => {
+            const user = userEvent.setup();
+            renderTable({showColumnMenu: true});
+            const menu = await openMenu(user);
+            const items = within(menu).getAllByRole('menuitemcheckbox');
+            expect(items.map((i) => i.textContent)).toEqual(['Name', 'Age']);
+            items.forEach((i) => expect(i).toHaveAttribute('aria-checked', 'true'));
+        });
+
+        it('hides and shows a column in the header and body', async () => {
+            const user = userEvent.setup();
+            renderTable({showColumnMenu: true});
+            const menu = await openMenu(user);
+
+            await user.click(within(menu).getByRole('menuitemcheckbox', {name: 'Age'}));
+            expect(screen.queryByRole('columnheader', {name: /Age/})).not.toBeInTheDocument();
+            expect(screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').length)).toEqual([1, 1, 1]);
+
+            await user.click(screen.getByRole('menuitemcheckbox', {name: 'Age'}));
+            expect(screen.getByRole('columnheader', {name: /Age/})).toBeInTheDocument();
+            expect(names(1)).toEqual(['30', '25', '35']);
+        });
+
+        it('keeps aria-colcount and aria-colindex in step with the visible columns', async () => {
+            const user = userEvent.setup();
+            renderTable({showColumnMenu: true});
+            const menu = await openMenu(user);
+
+            await user.click(within(menu).getByRole('menuitemcheckbox', {name: 'Name'}));
+
+            expect(screen.getByRole('table')).toHaveAttribute('aria-colcount', '1');
+            const cells = within(screen.getAllByRole('row')[1]).getAllByRole('cell');
+            expect(cells).toHaveLength(1);
+            expect(cells[0]).toHaveAttribute('aria-colindex', '1');
+            expect(cells[0].textContent).toBe('30');
+        });
+
+        it('does not offer the selection column and counts it in aria-colcount', async () => {
+            const user = userEvent.setup();
+            renderTable({showColumnMenu: true, selectable: true});
+            const menu = await openMenu(user);
+
+            expect(within(menu).getAllByRole('menuitemcheckbox').map((i) => i.textContent)).toEqual(['Name', 'Age']);
+            await user.click(within(menu).getByRole('menuitemcheckbox', {name: 'Age'}));
+            expect(screen.getByRole('table')).toHaveAttribute('aria-colcount', '2');
+            expect(screen.getByRole('checkbox', {name: 'Select all rows'})).toBeInTheDocument();
+        });
+
+        it('can be used from the keyboard', async () => {
+            const user = userEvent.setup();
+            renderTable({showColumnMenu: true});
+            screen.getByRole('button', {name: 'Columns'}).focus();
+
+            await user.keyboard('{Enter}');
+            expect(await screen.findByRole('menu')).toBeInTheDocument();
+            // jsdom does not run Fluent's focus management, so move focus to the item the way arrow keys would.
+            act(() => screen.getByRole('menuitemcheckbox', {name: 'Age'}).focus());
+            await user.keyboard('{Enter}');
+
+            expect(screen.queryByRole('columnheader', {name: /Age/})).not.toBeInTheDocument();
+            expect(screen.getByRole('columnheader', {name: /Name/})).toBeInTheDocument();
+        });
+
+        it('has no axe violations with the menu open', async () => {
+            const user = userEvent.setup();
+            const {baseElement} = renderTable({showColumnMenu: true});
+            await openMenu(user);
+            // The popover is portalled outside the table's landmark region, so the page-level region rule does not apply.
+            expect(await axe(baseElement, {rules: {region: {enabled: false}}})).toHaveNoViolations();
         });
     });
 });
