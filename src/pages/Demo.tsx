@@ -60,7 +60,7 @@ const columns: GridColumnDef<UserData>[] = [
         accessorKey: 'Modified',
         header: 'Modified',
         cell: ({row}) => {
-            return <Text>{dateFormatter(row.original?.Modified ?? '')}</Text>;
+            return <Text>{dateFormatter(row.original.Modified)}</Text>;
         }
     },
     {

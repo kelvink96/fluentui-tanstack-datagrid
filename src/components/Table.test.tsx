@@ -114,6 +114,76 @@ describe('Table', () => {
         });
     });
 
+    describe('onRowClick', () => {
+        it('calls onRowClick with the clicked row', async () => {
+            const user = userEvent.setup();
+            const onRowClick = vi.fn();
+            renderTable({onRowClick});
+            await user.click(within(screen.getAllByRole('row')[2]).getAllByRole('cell')[0]);
+            expect(onRowClick).toHaveBeenCalledTimes(1);
+            expect(onRowClick.mock.calls[0][0].original).toEqual(data[1]);
+        });
+
+        it('does nothing on click when onRowClick is not set', async () => {
+            const user = userEvent.setup();
+            renderTable();
+            await user.click(screen.getAllByRole('row')[1]);
+            expect(screen.getAllByRole('row')[1]).not.toHaveAttribute('tabindex');
+        });
+    });
+
+    describe('initialPageSize', () => {
+        const many: Row[] = Array.from({length: 25}, (_, i) => ({name: `User ${i + 1}`, age: i}));
+
+        it('defaults to 10 rows per page', () => {
+            renderTable({data: many});
+            expect(screen.getAllByRole('row')).toHaveLength(11);
+        });
+
+        it('sets the initial number of rows per page', () => {
+            renderTable({data: many, initialPageSize: 5});
+            expect(screen.getAllByRole('row')).toHaveLength(6);
+            expect(screen.getByRole('combobox')).toHaveValue('5');
+        });
+    });
+
+    describe('loading', () => {
+        const many: Row[] = Array.from({length: 25}, (_, i) => ({name: `User ${i + 1}`, age: i}));
+        const ui = (loading: boolean) => (
+            <FluentProvider theme={webLightTheme}>
+                <Table data={many} columns={columns} initialPageSize={5} loading={loading}/>
+            </FluentProvider>
+        );
+
+        it('shows a spinner over the table instead of replacing it', () => {
+            const {container} = render(ui(true));
+            expect(screen.getByRole('progressbar', {name: 'Loading table data'})).toBeInTheDocument();
+            expect(container.querySelector('table')).toHaveAttribute('aria-busy', 'true');
+            expect(container.querySelectorAll('tbody tr')).toHaveLength(5);
+        });
+
+        it('keeps the current page and page size while loading', async () => {
+            const user = userEvent.setup();
+            const {rerender} = render(ui(false));
+            await user.click(screen.getByRole('button', {name: 'Next page'}));
+            expect(screen.getByRole('spinbutton')).toHaveValue('2');
+
+            rerender(ui(true));
+            expect(screen.getByRole('spinbutton')).toHaveValue('2');
+
+            rerender(ui(false));
+            expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+            expect(screen.getByRole('spinbutton')).toHaveValue('2');
+            expect(screen.getByText('User 6')).toBeInTheDocument();
+        });
+
+        it('shows the spinner, not the empty state, while loading without data', () => {
+            renderTable({data: [], loading: true});
+            expect(screen.getByRole('progressbar', {name: 'Loading table data'})).toBeInTheDocument();
+            expect(screen.queryByLabelText('No data available')).not.toBeInTheDocument();
+        });
+    });
+
     describe('arrow key navigation', () => {
         it('does not hijack ArrowDown in the page size select', () => {
             renderTable({onRowClick: vi.fn()});
@@ -173,7 +243,7 @@ describe('Table', () => {
 
         it('keeps the Go to page spin button in sync with next/previous/first/last', async () => {
             const user = userEvent.setup();
-            renderTable({data: many, pageCount: 5});
+            renderTable({data: many, initialPageSize: 5});
             const spin = screen.getByRole('spinbutton');
             expect(spin).toHaveValue('1');
             await user.click(nextButton());
@@ -184,7 +254,7 @@ describe('Table', () => {
 
         it('ignores an empty Go to page value instead of jumping to page 1', async () => {
             const user = userEvent.setup();
-            renderTable({data: many, pageCount: 5});
+            renderTable({data: many, initialPageSize: 5});
             await user.click(nextButton());
             await user.click(nextButton());
             const spin = screen.getByRole('spinbutton');
@@ -194,7 +264,7 @@ describe('Table', () => {
 
         it('clamps an out of range Go to page value', async () => {
             const user = userEvent.setup();
-            renderTable({data: many, pageCount: 5});
+            renderTable({data: many, initialPageSize: 5});
             const spin = screen.getByRole('spinbutton');
             await user.clear(spin);
             await user.type(spin, '99{Tab}');
@@ -205,7 +275,7 @@ describe('Table', () => {
             const user = userEvent.setup();
             const ui = (d: Row[]) => (
                 <FluentProvider theme={webLightTheme}>
-                    <Table data={d} columns={columns} pageCount={5}/>
+                    <Table data={d} columns={columns} initialPageSize={5}/>
                 </FluentProvider>
             );
             const {rerender} = render(ui(many));

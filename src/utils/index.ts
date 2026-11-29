@@ -1,18 +1,31 @@
-import moment from "moment";
+export type DateFormatterOptions = {
+    /** Include the time (hours, minutes, seconds). Defaults to `false`. */
+    withTime?: boolean;
+    /** BCP 47 locale tag, e.g. `en-GB`. Defaults to the runtime locale. */
+    locale?: string;
+    /** IANA time zone, e.g. `Africa/Nairobi`. Defaults to `UTC` so output is the same on every machine. */
+    timeZone?: string;
+};
 
 /**
- * Convert date to readable date
- * @param isoString
- * @param withTime
- * @returns
+ * Format a date as readable, unambiguous text using `Intl.DateTimeFormat`,
+ * e.g. `1 Nov 2024` (en-GB) or `Nov 1, 2024` (en-US).
+ *
+ * Returns an empty string when the input is not a valid date.
+ * Throws a `RangeError` when `locale` or `timeZone` is not valid.
  */
 export const dateFormatter = (
-    isoString: string,
-    withTime?: boolean,
+    value: string | number | Date | null | undefined,
+    {withTime = false, locale, timeZone = 'UTC'}: DateFormatterOptions = {}
 ): string => {
-    const d = moment(isoString);
+    if (value === null || value === undefined || value === '') return '';
 
-    return withTime
-        ? d.utc().format("DD-MM-YYYY HH:mm:ss").toString()
-        : d.utc().format("DD-MM-YYYY").toString();
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+
+    return new Intl.DateTimeFormat(locale, {
+        dateStyle: 'medium',
+        timeStyle: withTime ? 'medium' : undefined,
+        timeZone
+    }).format(date);
 };
