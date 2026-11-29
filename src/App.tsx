@@ -1,147 +1,38 @@
-import {
-    Button,
-    Card,
-    CardHeader,
-    FluentProvider,
-    Menu,
-    MenuItem,
-    MenuList,
-    MenuPopover,
-    MenuTrigger,
-    SearchBox,
-    Text,
-    Title3,
-    tokens,
-    webLightTheme
-} from "@fluentui/react-components"
-import {
-    bundleIcon,
-    DeleteFilled,
-    DeleteRegular,
-    EyeFilled,
-    EyeRegular,
-    MoreHorizontalFilled,
-    MoreHorizontalRegular
-} from "@fluentui/react-icons";
+import {useState} from 'react';
+import {Button, FluentProvider, webDarkTheme, webLightTheme} from '@fluentui/react-components';
+import {ArrowLeftRegular, WeatherMoonRegular, WeatherSunnyRegular} from '@fluentui/react-icons';
+import {Flex} from './components';
+import {Landing} from './pages/Landing';
+import Demo from './pages/Demo';
+import {useRoute} from './useRoute';
 
-import {Flex, GridColumnDef, Table, UserAvatar} from './components';
+import './App.css';
 
-import {dateFormatter} from "./utils";
-
-import {sampleUsers, UserData} from "./constants";
-
-import './App.css'
-import {useMemo, useState} from "react";
-
-const EditIcon = bundleIcon(EyeFilled, EyeRegular)
-const DeleteIcon = bundleIcon(DeleteFilled, DeleteRegular)
-const MenuIcon = bundleIcon(MoreHorizontalFilled, MoreHorizontalRegular)
-
-const columns: GridColumnDef<UserData>[] = [
-    {
-        id: 'name',
-        header: 'Name',
-        accessorFn: (row) => row.User.Title,
-        cell: ({row}) => {
-            return (
-                <UserAvatar
-                    name={row.original?.User?.Title ?? 'undefined'}
-                    email={row.original?.User?.EMail}
-                />
-            );
-        }
-    },
-    {
-        id: 'email',
-        header: 'Email',
-        accessorFn: (row) => row.User.EMail,
-        cell: ({row}) => {
-            return <Text className="text-lowercase">{row.original?.User?.EMail}</Text>;
-        }
-    },
-    {
-        accessorKey: 'Modified',
-        header: 'Modified',
-        cell: ({row}) => {
-            return <Text>{dateFormatter(row.original?.Modified ?? '')}</Text>;
-        }
-    },
-    {
-        id: 'actions',
-        header: 'Actions',
-        cell: ({row}) => {
-            return (
-                <Flex>
-                    <Button
-                        icon={<EditIcon color={tokens.colorPaletteBlueForeground2}/>}
-                        onClick={() => {
-                            alert(row.original.Id);
-                        }}
-                    >
-                        View
-                    </Button>
-                    <Button
-                        icon={<DeleteIcon color={tokens.colorPaletteRedForeground1}/>}
-                        onClick={() => {
-                            alert(row.original.Id);
-                        }}
-                    >
-                        Delete
-                    </Button>
-                    <Menu>
-                        <MenuTrigger disableButtonEnhancement>
-                            <Button icon={<MenuIcon/>}/>
-                        </MenuTrigger>
-
-                        <MenuPopover>
-                            <MenuList>
-                                <MenuItem>New </MenuItem>
-                                <MenuItem>New Window</MenuItem>
-                                <MenuItem disabled>Open File</MenuItem>
-                                <MenuItem>Open Folder</MenuItem>
-                            </MenuList>
-                        </MenuPopover>
-                    </Menu>
-                </Flex>
-            );
-        }
-    }
-];
+const prefersDark = () =>
+    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
 
 function App() {
-    const [searchQuery, setSearchQuery] = useState('');
-
-    // Filter data based on search query
-    const filteredData = useMemo(() => {
-        return sampleUsers.filter(user => {
-            const searchTerm = searchQuery.toLowerCase();
-            const userName = user.User.Title.toLowerCase();
-            const userEmail = user.User.EMail.toLowerCase();
-
-            return userName.includes(searchTerm) || userEmail.includes(searchTerm);
-        });
-    }, [searchQuery]);
+    const route = useRoute();
+    const [dark, setDark] = useState(prefersDark);
 
     return (
-        <FluentProvider theme={webLightTheme}>
-            <Card>
-                <CardHeader
-                    header={<Title3>Fluentui x Tanstack DataGrid</Title3>}
-                    action={<SearchBox
-                        placeholder="Search users..."
-                        value={searchQuery}
-                        onChange={(_e, data) => setSearchQuery(data.value)}
-                    />}
-                />
-                <Table data={filteredData} columns={columns} showPagination showPageCount/>
-            </Card>
-            <Flex justify="center" style={{marginTop: "3rem"}}>
-                <Text>
-                    Built with 💖 by Kelvin - </Text>
-                <a href="https://github.com/kelvink96" target="_blank">kelvink96</a>
-            </Flex>
+        <FluentProvider theme={dark ? webDarkTheme : webLightTheme} style={{minHeight: '100vh'}}>
+            <header>
+                <Flex justify="space-between" style={{padding: '12px 16px'}}>
+                    {route === 'demo'
+                        ? <Button as="a" href="#/" appearance="subtle" icon={<ArrowLeftRegular/>}>Back to home</Button>
+                        : <span/>}
+                    <Button
+                        appearance="subtle"
+                        icon={dark ? <WeatherSunnyRegular/> : <WeatherMoonRegular/>}
+                        aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
+                        onClick={() => setDark((d) => !d)}
+                    />
+                </Flex>
+            </header>
+            {route === 'demo' ? <Demo/> : <Landing/>}
         </FluentProvider>
-    )
+    );
 }
 
-export default App
+export default App;
