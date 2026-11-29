@@ -189,33 +189,20 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                             : 'none'
                                         }
                                     >
-                                        <Text
-                                            weight="semibold"
-                                            {...{
-                                                className: header.column.getCanSort() ? 'cursor-pointer user-select-none' : '',
-                                                onClick: header.column.getToggleSortingHandler(),
-                                                role: header.column.getCanSort() ? 'button' : undefined,
-                                                'aria-label': header.column.getCanSort()
-                                                    ? `Sort by ${header.column.columnDef.header} ${
-                                                        header.column.getIsSorted() === 'asc'
-                                                            ? 'descending'
-                                                            : 'ascending'
-                                                    }`
-                                                    : undefined
-                                            }}
-                                            style={{width: '100%'}}
-                                        >
-                                            {flexRender(header.column.columnDef.header, header.getContext())}
-                                            {header.column.getCanSort() && (
-                                                <span className="visually-hidden">
-                                                {header.column.getIsSorted()
-                                                    ? header.column.getIsSorted() === 'asc'
-                                                        ? '(sorted ascending)'
-                                                        : '(sorted descending)'
-                                                    : '(not sorted)'}
-                                            </span>
-                                            )}
-                                        </Text>
+                                        {header.column.getCanSort() ? (
+                                            <Button
+                                                appearance="transparent"
+                                                size="small"
+                                                onClick={header.column.getToggleSortingHandler()}
+                                                style={{width: '100%', justifyContent: 'flex-start', fontWeight: 600}}
+                                            >
+                                                {flexRender(header.column.columnDef.header, header.getContext())}
+                                            </Button>
+                                        ) : (
+                                            <Text weight="semibold" style={{width: '100%'}}>
+                                                {flexRender(header.column.columnDef.header, header.getContext())}
+                                            </Text>
+                                        )}
                                     </TableHeaderCell>
                                 )
                             ))}
