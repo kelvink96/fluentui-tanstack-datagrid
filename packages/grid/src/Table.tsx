@@ -130,6 +130,13 @@ export type TableProps<TData extends RowData> = Omit<FluentTableProps, 'children
      * when the number of rows changes. Only used with `selectable`.
      */
     onSelectionChange?: (rows: TData[]) => void;
+    /**
+     * Returns a stable id for a row. Selection then follows the row rather than its position in `data`, so it
+     * survives the data being reordered or refetched, and `onSelectionChange` is called with the selected rows of
+     * the new data. Without it, rows are identified by their index and the selection is cleared when the row
+     * count changes. Only used with `selectable`.
+     */
+    getRowId?: (row: TData, index: number) => string;
 };
 
 type TableRowProps<TData extends RowData> = {
@@ -191,6 +198,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         onRowClick,
         selectable = false,
         onSelectionChange,
+        getRowId,
         ...others
     } = props;
     const [{pageIndex, pageSize}, setPagination] = useState<PaginationState>({
@@ -206,8 +214,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     if (prevDataLength !== data.length) {
         setPrevDataLength(data.length);
         setPagination((p) => ({...p, pageIndex: 0}));
-        // Row ids are positions in `data`, so a selection no longer points at the same rows.
-        setRowSelection({});
+        // Without getRowId, row ids are positions in `data`, so a selection no longer points at the same rows.
+        if (!getRowId) setRowSelection({});
     }
 
     const onSelectionChangeRef = useRef(onSelectionChange);
@@ -220,7 +228,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             isFirstRender.current = false;
             return;
         }
-        onSelectionChangeRef.current?.([]);
+        if (!getRowId) onSelectionChangeRef.current?.([]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- only a row count change clears the selection
     }, [data.length]);
 
     const pagination = useMemo(
@@ -278,6 +287,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         features: gridFeatures,
         data,
         columns: allColumns,
+        getRowId,
         onPaginationChange: setPagination,
         onRowSelectionChange: handleRowSelectionChange,
         //no need to pass pageCount or rowCount with client-side pagination as it is calculated automatically
@@ -287,6 +297,20 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         }
         // autoResetPageIndex: false, // turn off page index reset when sorting or filtering
     });
+
+    // With stable ids the selection survives a data change, so tell the consumer which rows it now maps to.
+    const isFirstDataRender = useRef(true);
+    useEffect(() => {
+        if (isFirstDataRender.current) {
+            isFirstDataRender.current = false;
+            return;
+        }
+        if (!getRowId) return;
+        onSelectionChangeRef.current?.(
+            table.getCoreRowModel().rows.filter((row) => rowSelection[row.id]).map((row) => row.original)
+        );
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- report when the data changes, not on every selection change
+    }, [data]);
 
     // v9 caches header groups and row models internally and re-renders on state change
     const headerGroups = table.getHeaderGroups();

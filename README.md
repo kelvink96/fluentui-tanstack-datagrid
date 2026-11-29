@@ -118,6 +118,7 @@ Use `GridColumnDef<TData>` for column definitions rather than TanStack's `Column
 | `onRowClick` | `(row: Row<GridFeatures, TData>) => void` | none | Called when a row is clicked, or activated with Enter or Space. Rows are focusable only when this is set. |
 | `selectable` | `boolean` | `false` | Adds a checkbox column. Rows expose `aria-selected`, and the header checkbox selects every row on the current page. |
 | `onSelectionChange` | `(rows: TData[]) => void` | none | Called with the data of all selected rows, including other pages. The selection is cleared (called with `[]`) when the row count changes. |
+| `getRowId` | `(row: TData, index: number) => string` | row index | Stable id per row. Selection then follows the row when the data is reordered or refetched, and `onSelectionChange` is called with the selected rows of the new data. Without it, the selection is cleared when the row count changes. |
 
 ## Keyboard and accessibility
 

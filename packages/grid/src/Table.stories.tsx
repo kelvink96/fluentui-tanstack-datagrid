@@ -116,6 +116,11 @@ export const Selectable: Story = {
     args: {selectable: true, onSelectionChange: fn(), initialPageSize: 5},
 }
 
+/** With `getRowId`, selection follows each row's id, so it survives the data being reordered or refetched. */
+export const SelectableWithRowIds: Story = {
+    args: {selectable: true, onSelectionChange: fn(), initialPageSize: 5, getRowId: (row) => String(row.id)},
+}
+
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */
 export const DarkTheme: Story = {
     globals: {theme: 'dark'},

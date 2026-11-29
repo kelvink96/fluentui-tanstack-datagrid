@@ -437,5 +437,71 @@ describe('Table', () => {
             expect(screen.getAllByRole('checkbox').every((c) => !(c as HTMLInputElement).checked)).toBe(true);
             expect(onSelectionChange).toHaveBeenLastCalledWith([]);
         });
+
+        describe('with getRowId', () => {
+            const getRowId = (row: Row) => row.name;
+            const ui = (rows: Row[], onSelectionChange = vi.fn()) => (
+                <FluentProvider theme={webLightTheme}>
+                    <Table data={rows} columns={columns} selectable getRowId={getRowId} onSelectionChange={onSelectionChange}/>
+                </FluentProvider>
+            );
+            const checked = () =>
+                screen.getAllByRole('row').slice(1).map((r) => (within(r).getByRole('checkbox') as HTMLInputElement).checked);
+
+            it('keeps the same rows selected when the data is reordered', async () => {
+                const user = userEvent.setup();
+                const onSelectionChange = vi.fn();
+                const {rerender} = render(ui(data, onSelectionChange));
+                await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+
+                const reordered = [data[1], data[2], data[0]];
+                rerender(ui(reordered, onSelectionChange));
+
+                expect(names(1)).toEqual(['Alice', 'Carol', 'Bob']);
+                expect(checked()).toEqual([true, false, false]);
+                expect(onSelectionChange).toHaveBeenLastCalledWith([data[1]]);
+            });
+
+            it('keeps the selection when the data is refetched with a different row count', async () => {
+                const user = userEvent.setup();
+                const onSelectionChange = vi.fn();
+                const {rerender} = render(ui(data, onSelectionChange));
+                await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+
+                const refetched = [{name: 'Alice', age: 26}, {name: 'Dave', age: 40}];
+                rerender(ui(refetched, onSelectionChange));
+
+                expect(checked()).toEqual([true, false]);
+                expect(onSelectionChange).toHaveBeenLastCalledWith([refetched[0]]);
+            });
+
+            it('drops selected rows that are no longer in the data', async () => {
+                const user = userEvent.setup();
+                const onSelectionChange = vi.fn();
+                const {rerender} = render(ui(data, onSelectionChange));
+                await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+
+                rerender(ui([data[0], data[2]], onSelectionChange));
+
+                expect(checked()).toEqual([false, false]);
+                expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+            });
+        });
+
+        it('keeps selection by position when the data is reordered without getRowId', async () => {
+            const user = userEvent.setup();
+            const ui = (rows: Row[]) => (
+                <FluentProvider theme={webLightTheme}>
+                    <Table data={rows} columns={columns} selectable/>
+                </FluentProvider>
+            );
+            const {rerender} = render(ui(data));
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+
+            rerender(ui([data[1], data[2], data[0]]));
+
+            expect(screen.getAllByRole('row')[2]).toHaveAttribute('aria-selected', 'true');
+            expect(names(1)[1]).toBe('Carol');
+        });
     });
 });
