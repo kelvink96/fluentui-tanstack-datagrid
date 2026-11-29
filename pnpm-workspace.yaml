@@ -5,6 +5,8 @@ packages:
 allowBuilds:
   esbuild: true
 
+# These releases are newer than the minimum release age. Virtualisation needs this very recent
+# @tanstack/react-virtual (and its virtual-core dependency). Remove these entries once the versions are past the age window.
 minimumReleaseAgeExclude:
   - '@tanstack/react-virtual@3.14.29'
   - '@tanstack/virtual-core@3.19.14'
