@@ -166,4 +166,54 @@ describe('Table', () => {
             expect(errors).toEqual([]);
         });
     });
+
+    describe('pagination', () => {
+        const many: Row[] = Array.from({length: 25}, (_, i) => ({name: `User ${String(i + 1).padStart(2, '0')}`, age: i}));
+        const nextButton = () => screen.getAllByRole('button').filter((b) => !b.hasAttribute('disabled')).at(-2)!;
+
+        it('keeps the Go to page spin button in sync with next/previous/first/last', async () => {
+            const user = userEvent.setup();
+            renderTable({data: many, pageCount: 5});
+            const spin = screen.getByRole('spinbutton');
+            expect(spin).toHaveValue('1');
+            await user.click(nextButton());
+            expect(spin).toHaveValue('2');
+            await user.click(screen.getAllByRole('button').filter((b) => !b.hasAttribute('disabled')).at(-1)!);
+            expect(spin).toHaveValue('5');
+        });
+
+        it('ignores an empty Go to page value instead of jumping to page 1', async () => {
+            const user = userEvent.setup();
+            renderTable({data: many, pageCount: 5});
+            await user.click(nextButton());
+            await user.click(nextButton());
+            const spin = screen.getByRole('spinbutton');
+            await user.clear(spin);
+            expect(screen.getByText(/Page/).parentElement).toHaveTextContent(/Pages*3 of 5/);
+        });
+
+        it('clamps an out of range Go to page value', async () => {
+            const user = userEvent.setup();
+            renderTable({data: many, pageCount: 5});
+            const spin = screen.getByRole('spinbutton');
+            await user.clear(spin);
+            await user.type(spin, '99{Tab}');
+            expect(screen.getByText(/Page/).parentElement).toHaveTextContent(/Pages*5 of 5/);
+        });
+
+        it('does not leave the user on an empty page when the data shrinks', async () => {
+            const user = userEvent.setup();
+            const ui = (d: Row[]) => (
+                <FluentProvider theme={webLightTheme}>
+                    <Table data={d} columns={columns} pageCount={5}/>
+                </FluentProvider>
+            );
+            const {rerender} = render(ui(many));
+            await user.click(nextButton());
+            await user.click(nextButton());
+            rerender(ui(many.slice(0, 3)));
+            expect(names()).toEqual(['User 01', 'User 02', 'User 03']);
+            expect(screen.getByRole('spinbutton')).toHaveValue('1');
+        });
+    });
 });

@@ -104,6 +104,14 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         pageSize: pageCount ?? 10
     });
 
+    // Go back to the first page when the data set changes (e.g. after searching),
+    // otherwise the user can be left on a page that no longer exists.
+    const [prevDataLength, setPrevDataLength] = useState(data.length);
+    if (prevDataLength !== data.length) {
+        setPrevDataLength(data.length);
+        setPagination((p) => ({...p, pageIndex: 0}));
+    }
+
     const pagination = useMemo(
         () => ({
             pageIndex,
@@ -259,10 +267,14 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                         <SpinButton
                                             min={1}
                                             max={table.getPageCount()}
-                                            defaultValue={table.state.pagination.pageIndex + 1}
+                                            value={table.state.pagination.pageIndex + 1}
                                             onChange={(_ev, data) => {
-                                                const page = data.value ? Number(data.value) - 1 : 0;
-                                                table.setPageIndex(page);
+                                                // Empty or non-numeric input is ignored; out of range values are clamped.
+                                                // While typing Fluent only reports `displayValue`.
+                                                const requested = data.value ?? (data.displayValue ? Number(data.displayValue) : NaN);
+                                                if (Number.isNaN(requested)) return;
+                                                const lastPage = Math.max(table.getPageCount(), 1);
+                                                table.setPageIndex(Math.min(Math.max(Math.trunc(requested), 1), lastPage) - 1);
                                             }}
                                             style={{width: "25%"}}
                                         />
