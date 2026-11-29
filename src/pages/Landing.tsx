@@ -34,7 +34,7 @@ export function Landing() {
     return (
         <main style={{maxWidth: 960, margin: '0 auto', padding: '2rem 16px'}}>
             <section aria-labelledby="hero">
-                <Flex direction="column" align="flex-start" gap="16px">
+                <Flex direction="column" align="flex-start" wrap="nowrap" gap="16px">
                     <Title1 as="h1" id="hero">Fluent UI x TanStack DataGrid</Title1>
                     <Subtitle1 as="p">
                         An accessible data grid that pairs the Fluent 2 design language with the flexibility of TanStack Table.
@@ -61,7 +61,7 @@ export function Landing() {
             </section>
 
             <section aria-labelledby="features" style={{marginTop: '3rem'}}>
-                <Flex direction="column" align="stretch" gap="16px">
+                <Flex direction="column" align="stretch" wrap="nowrap" gap="16px">
                     <Title3 as="h2" id="features">Features</Title3>
                     <Card>
                         <ul style={{margin: 0, paddingLeft: '1.25rem'}}>
@@ -78,7 +78,7 @@ export function Landing() {
             </section>
 
             <section aria-labelledby="usage" style={{marginTop: '3rem'}}>
-                <Flex direction="column" align="stretch" gap="16px">
+                <Flex direction="column" align="stretch" wrap="nowrap" gap="16px">
                     <Title3 as="h2" id="usage">Usage</Title3>
                     <Body1>
                         Clone the repository and copy <code>src/components</code> into your app. Requires{' '}
