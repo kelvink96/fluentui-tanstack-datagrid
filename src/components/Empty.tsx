@@ -1,4 +1,5 @@
 import {Image, Text} from "@fluentui/react-components";
+import type {ReactElement} from "react";
 
 import {Flex} from "./Flex.tsx";
 
@@ -11,7 +12,7 @@ type Props = React.HTMLAttributes<HTMLDivElement> & {
     hideLabel?: boolean;
 };
 
-export const Empty = (props: Props): JSX.Element => {
+export const Empty = (props: Props): ReactElement => {
     const {h, w, message = "No data found", hideLabel, ...others} = props;
 
     const content =
