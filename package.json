@@ -13,6 +13,7 @@
     "lint": "eslint .",
     "typecheck": "pnpm --filter fluentui-tanstack-datagrid typecheck && pnpm --filter demo typecheck",
     "preview": "pnpm --filter demo preview",
+    "storybook": "pnpm --filter fluentui-tanstack-datagrid storybook",
     "test": "vitest run"
   },
   "devDependencies": {
