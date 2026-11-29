@@ -22,7 +22,9 @@ import {
     MoreHorizontalRegular
 } from "@fluentui/react-icons";
 
-import {Flex, GridColumnDef, Table, UserAvatar} from '../components';
+import {GridColumnDef, Table} from 'fluentui-tanstack-datagrid';
+import {Flex} from '../components/Flex';
+import {UserAvatar} from '../components/UserAvatar';
 
 import {dateFormatter} from "../utils";
 

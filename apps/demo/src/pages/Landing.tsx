@@ -1,6 +1,6 @@
 import {Body1, Button, Card, Subtitle1, Title1, Title3, tokens} from '@fluentui/react-components';
 import {ArrowRightRegular, CodeRegular} from '@fluentui/react-icons';
-import {Flex} from '../components';
+import {Flex} from '../components/Flex';
 
 export const REPO_URL = 'https://github.com/kelvink96/fluentui-tanstack-datagrid';
 
@@ -18,10 +18,10 @@ const notYet = [
     'Per-column filters',
     'Server-side pagination and sorting',
     'Virtualisation for large datasets',
-    'Published npm package (copy src/components for now)',
+    'Publishing to npm (the package is built and ready, not yet released)',
 ];
 
-const usage = `import {Table, GridColumnDef} from './components';
+const usage = `import {Table, GridColumnDef} from 'fluentui-tanstack-datagrid';
 
 const columns: GridColumnDef<User>[] = [
   {accessorKey: 'name', header: 'Name'},
@@ -81,7 +81,7 @@ export function Landing() {
                 <Flex direction="column" align="stretch" wrap="nowrap" gap="16px">
                     <Title3 as="h2" id="usage">Usage</Title3>
                     <Body1>
-                        Clone the repository and copy <code>src/components</code> into your app. Requires{' '}
+                        The grid is the <code>fluentui-tanstack-datagrid</code> package in <code>packages/grid</code>, not yet on npm. Peer dependencies:{' '}
                         <code>@fluentui/react-components</code> and <code>@tanstack/react-table</code>.
                     </Body1>
                     <pre
