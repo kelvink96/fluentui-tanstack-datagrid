@@ -216,4 +216,33 @@ describe('Table', () => {
             expect(screen.getByRole('spinbutton')).toHaveValue('1');
         });
     });
+
+    describe('console and ARIA', () => {
+        it('does not log to the console by default', () => {
+            const spies = (['log', 'info', 'debug', 'warn'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+            renderTable();
+            spies.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+            spies.forEach((spy) => spy.mockRestore());
+        });
+
+        it('reports the real row and column counts', () => {
+            const {container} = renderTable({data: data.slice(0, 2)});
+            const table = container.querySelector('table')!;
+            // 2 data rows + 1 header row
+            expect(table).toHaveAttribute('aria-rowcount', '3');
+            expect(table).toHaveAttribute('aria-colcount', '2');
+        });
+
+        it('does not add roles that Fluent already renders', () => {
+            const {container} = renderTable();
+            const explicit = Array.from(container.querySelectorAll('table, thead, tbody, tr, th, td'))
+                .filter((el) => el.hasAttribute('role'));
+            expect(explicit).toEqual([]);
+        });
+
+        it('has no axe violations', async () => {
+            const {container} = renderTable();
+            expect(await axe(container)).toHaveNoViolations();
+        });
+    });
 });

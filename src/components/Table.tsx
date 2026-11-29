@@ -154,7 +154,6 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         features: gridFeatures,
         data,
         columns,
-        debugTable: true,
         onPaginationChange: setPagination,
         //no need to pass pageCount or rowCount with client-side pagination as it is calculated automatically
         state: {
@@ -184,21 +183,19 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         >
             <FluentTable
                 {...others}
-                role="table"
-                aria-rowcount={data.length}
-                aria-colcount={columns.length}
+                aria-rowcount={table.getRowCount() + headerGroups.length}
+                aria-colcount={table.getAllLeafColumns().length}
                 aria-busy={loading}
             >
-                <TableHeader role="rowgroup">
+                <TableHeader>
                     {headerGroups.map((headerGroup) => (
-                        <TableRow key={headerGroup.id} role="row">
+                        <TableRow key={headerGroup.id}>
                             {headerGroup.headers.map((header) => (
                                 (
                                     <TableHeaderCell
                                         key={header.id}
                                         colSpan={header.colSpan}
                                         className={header.column.getCanSort() ? 'table-header-button' : ''}
-                                        role="columnheader"
                                         aria-sort={header.column.getIsSorted() ?
                                             header.column.getIsSorted() === 'asc' ? 'ascending' : 'descending'
                                             : 'none'
@@ -265,6 +262,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                     <Flex>
                                         | Go to page:
                                         <SpinButton
+                                            aria-label="Go to page"
                                             min={1}
                                             max={table.getPageCount()}
                                             value={table.state.pagination.pageIndex + 1}
@@ -285,6 +283,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                 {showPageLength && (
                                     <Flex>
                                         <Select
+                                            aria-label="Rows per page"
                                             value={table.state.pagination.pageSize}
                                             onChange={(e) => {
                                                 table.setPageSize(Number(e.target.value));
@@ -304,24 +303,28 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                             onClick={() => table.firstPage()}
                                             disabled={!table.getCanPreviousPage()}
                                             icon={<ArrowPreviousFilled/>}
+                                            aria-label="First page"
                                             appearance="subtle"
                                         />
                                         <Button
                                             onClick={() => table.previousPage()}
                                             disabled={!table.getCanPreviousPage()}
                                             icon={<ChevronLeftFilled/>}
+                                            aria-label="Previous page"
                                             appearance="subtle"
                                         />
                                         <Button
                                             onClick={() => table.nextPage()}
                                             disabled={!table.getCanNextPage()}
                                             icon={<ChevronRightFilled/>}
+                                            aria-label="Next page"
                                             appearance="subtle"
                                         />
                                         <Button
                                             onClick={() => table.lastPage()}
                                             disabled={!table.getCanNextPage()}
                                             icon={<ArrowNextFilled/>}
+                                            aria-label="Last page"
                                             appearance="subtle"
                                         />
                                     </Flex>
