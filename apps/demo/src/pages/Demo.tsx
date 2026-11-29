@@ -20,7 +20,8 @@ import {
     SearchBox,
     Text,
     Title3,
-    tokens
+    tokens,
+    useRestoreFocusTarget
 } from "@fluentui/react-components"
 import {
     bundleIcon,
@@ -63,6 +64,44 @@ const copyEmail = async (email: string) => {
     }
 };
 
+// A component (not inline in the cell) so it can use hooks. The dialog and drawer
+// below are controlled and have no trigger, so Fluent needs this attribute on the
+// opening elements to return focus to them when they close.
+const RowActions = ({user, onView, onDelete}: ColumnActions & {user: UserData}) => {
+    const restoreFocusTarget = useRestoreFocusTarget();
+    const name = user.User.Title;
+    return (
+        <Flex wrap="nowrap">
+            <Button
+                {...restoreFocusTarget}
+                icon={<ViewIcon color={tokens.colorPaletteBlueForeground2}/>}
+                aria-label={`View ${name}`}
+                onClick={() => onView(user)}
+            >
+                View
+            </Button>
+            <Menu>
+                <MenuTrigger disableButtonEnhancement>
+                    <Button {...restoreFocusTarget} icon={<MenuIcon/>} aria-label={`More actions for ${name}`}/>
+                </MenuTrigger>
+                <MenuPopover>
+                    <MenuList>
+                        <MenuItem icon={<CopyIcon/>} onClick={() => copyEmail(user.User.EMail)}>
+                            Copy email
+                        </MenuItem>
+                        <MenuItem
+                            icon={<DeleteIcon color={tokens.colorPaletteRedForeground1}/>}
+                            onClick={() => onDelete(user)}
+                        >
+                            Delete
+                        </MenuItem>
+                    </MenuList>
+                </MenuPopover>
+            </Menu>
+        </Flex>
+    );
+};
+
 const createColumns = ({onView, onDelete}: ColumnActions): GridColumnDef<UserData>[] => [
     {
         id: 'name',
@@ -95,39 +134,7 @@ const createColumns = ({onView, onDelete}: ColumnActions): GridColumnDef<UserDat
     {
         id: 'actions',
         header: 'Actions',
-        cell: ({row}) => {
-            const user = row.original;
-            const name = user.User.Title;
-            return (
-                <Flex wrap="nowrap">
-                    <Button
-                        icon={<ViewIcon color={tokens.colorPaletteBlueForeground2}/>}
-                        aria-label={`View ${name}`}
-                        onClick={() => onView(user)}
-                    >
-                        View
-                    </Button>
-                    <Menu>
-                        <MenuTrigger disableButtonEnhancement>
-                            <Button icon={<MenuIcon/>} aria-label={`More actions for ${name}`}/>
-                        </MenuTrigger>
-                        <MenuPopover>
-                            <MenuList>
-                                <MenuItem icon={<CopyIcon/>} onClick={() => copyEmail(user.User.EMail)}>
-                                    Copy email
-                                </MenuItem>
-                                <MenuItem
-                                    icon={<DeleteIcon color={tokens.colorPaletteRedForeground1}/>}
-                                    onClick={() => onDelete(user)}
-                                >
-                                    Delete
-                                </MenuItem>
-                            </MenuList>
-                        </MenuPopover>
-                    </Menu>
-                </Flex>
-            );
-        }
+        cell: ({row}) => <RowActions user={row.original} onView={onView} onDelete={onDelete}/>
     }
 ];
 
