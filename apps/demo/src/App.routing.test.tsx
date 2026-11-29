@@ -42,6 +42,11 @@ describe('App routing', () => {
         expect(screen.getByRole('link', {name: /github/i})).toHaveAttribute('href', expect.stringContaining('github.com/kelvink96/fluentui-tanstack-datagrid'));
     });
 
+    it('links to the hosted Storybook', () => {
+        render(<App/>);
+        expect(screen.getByRole('link', {name: /storybook/i})).toHaveAttribute('href', 'https://kelvink96.github.io/fluentui-tanstack-datagrid/');
+    });
+
     it('has no axe violations on the landing page', async () => {
         const {container} = render(<App/>);
         expect(await axe(container)).toHaveNoViolations();
