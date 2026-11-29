@@ -2,6 +2,7 @@ import {
     Button,
     makeStyles,
     Select,
+    tokens,
     SpinButton,
     Spinner,
     Table as FluentTable,
@@ -28,63 +29,80 @@ const useStyles = makeStyles({
             outline: '2px solid var(--colorBrandForeground1)',
             outlineOffset: '2px'
         }
+    },
+    body: {
+        position: 'relative'
+    },
+    loadingOverlay: {
+        position: 'absolute',
+        inset: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: tokens.colorNeutralBackgroundAlpha2
     }
 });
 
-export type TableProps<TData extends RowData> = Partial<FluentTableProps> & {
+export type TableProps<TData extends RowData> = Omit<FluentTableProps, 'children'> & {
     data: TData[];
     columns: GridColumnDef<TData>[];
-    filters?: boolean;
+    /** Show the previous/next/first/last page buttons. Defaults to `true`. */
     showPagination?: boolean;
+    /** Show the "Showing x of y rows" tag. Defaults to `false`. */
     showPageCount?: boolean;
+    /** Show the rows per page select. Defaults to `true`. */
     showPageLength?: boolean;
+    /** Show the "Page x of y" text and the "Go to page" input. Defaults to `true`. */
     showPageSelector?: boolean;
-    pageCount?: number;
+    /** Rows per page on first render. Later changes are made by the user with the page size select. Defaults to 10. */
+    initialPageSize?: number;
+    /** Overlays a spinner on the table. The current page, sorting and page size are kept. */
     loading?: boolean;
     /** Called when a row is clicked, or activated with Enter/Space. Rows are only focusable when set. */
     onRowClick?: (row: Row<GridFeatures, TData>) => void;
 };
 
-// Memoized TableRow component
-const MemoizedTableRow = memo(
-    ({row, onClick, index}: { row: any; onClick?: (row: any) => void; index: number }) => {
-        const styles = useStyles();
-        const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-            // Ignore keys pressed on controls inside the row (buttons, menus, ...).
-            if (e.target !== e.currentTarget) return;
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onClick?.(row);
-            }
-        }, [onClick, row]);
+type TableRowProps<TData extends RowData> = {
+    row: Row<GridFeatures, TData>;
+    onClick?: (row: Row<GridFeatures, TData>) => void;
+    index: number;
+};
 
-        return (
-            <TableRow
-                key={row.id}
-                style={{borderBottom: 'none', marginBottom: '10px'}}
-                onClick={onClick ? () => onClick(row) : undefined}
-                onKeyDown={onClick ? handleKeyDown : undefined}
-                tabIndex={onClick ? 0 : undefined}
-                aria-rowindex={index + 1}
-                className={onClick ? styles.focusVisible : undefined}
-            >
-                {row.getAllCells().map((cell: any, cellIndex: number) => (
-                    <TableCell
-                        key={cell.id}
-                        aria-colindex={cellIndex + 1}
-                    >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
-                ))}
-            </TableRow>
-        );
-    },
-    (prevProps, nextProps) => {
-        return prevProps.onClick === nextProps.onClick &&
-            prevProps.row.id === nextProps.row.id &&
-            JSON.stringify(prevProps.row.original) === JSON.stringify(nextProps.row.original);
-    }
-);
+const TableDataRow = <TData extends RowData>({row, onClick, index}: TableRowProps<TData>): ReactElement => {
+    const styles = useStyles();
+    const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+        // Ignore keys pressed on controls inside the row (buttons, menus, ...).
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onClick?.(row);
+        }
+    }, [onClick, row]);
+
+    return (
+        <TableRow
+            style={{borderBottom: 'none', marginBottom: '10px'}}
+            onClick={onClick ? () => onClick(row) : undefined}
+            onKeyDown={onClick ? handleKeyDown : undefined}
+            tabIndex={onClick ? 0 : undefined}
+            aria-rowindex={index + 1}
+            className={onClick ? styles.focusVisible : undefined}
+        >
+            {row.getAllCells().map((cell, cellIndex) => (
+                <TableCell
+                    key={cell.id}
+                    aria-colindex={cellIndex + 1}
+                >
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                </TableCell>
+            ))}
+        </TableRow>
+    );
+};
+
+// Default shallow comparison: TanStack creates a new row object when the data changes,
+// so rows re-render when needed without serialising their contents.
+const MemoizedTableRow = memo(TableDataRow) as typeof TableDataRow;
 
 export const Table = <TData extends RowData>(props: TableProps<TData>): ReactElement => {
     const {
@@ -94,14 +112,14 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         showPageLength = true,
         showPageSelector = true,
         showPagination = true,
-        pageCount,
+        initialPageSize,
         loading,
         onRowClick,
         ...others
     } = props;
     const [{pageIndex, pageSize}, setPagination] = useState<PaginationState>({
         pageIndex: 0,
-        pageSize: pageCount ?? 10
+        pageSize: initialPageSize ?? 10
     });
 
     // Go back to the first page when the data set changes (e.g. after searching),
@@ -166,11 +184,9 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const headerGroups = table.getHeaderGroups();
     const rows = table.getRowModel().rows;
 
-    if (loading) {
-        return <Spinner label="Loading table data"/>;
-    }
+    const styles = useStyles();
 
-    if (data.length === 0) {
+    if (data.length === 0 && !loading) {
         return <Empty aria-label="No data available"/>;
     }
 
@@ -181,58 +197,65 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             aria-label="Data table with pagination"
             onKeyDown={handleTableKeyDown}
         >
-            <FluentTable
-                {...others}
-                aria-rowcount={table.getRowCount() + headerGroups.length}
-                aria-colcount={table.getAllLeafColumns().length}
-                aria-busy={loading}
-            >
-                <TableHeader>
-                    {headerGroups.map((headerGroup) => (
-                        <TableRow key={headerGroup.id}>
-                            {headerGroup.headers.map((header) => (
-                                (
-                                    <TableHeaderCell
-                                        key={header.id}
-                                        colSpan={header.colSpan}
-                                        className={header.column.getCanSort() ? 'table-header-button' : ''}
-                                        aria-sort={header.column.getIsSorted() ?
-                                            header.column.getIsSorted() === 'asc' ? 'ascending' : 'descending'
-                                            : 'none'
-                                        }
-                                    >
-                                        {header.column.getCanSort() ? (
-                                            <Button
-                                                appearance="transparent"
-                                                size="small"
-                                                onClick={header.column.getToggleSortingHandler()}
-                                                style={{width: '100%', justifyContent: 'flex-start', fontWeight: 600}}
-                                            >
-                                                {flexRender(header.column.columnDef.header, header.getContext())}
-                                            </Button>
-                                        ) : (
-                                            <Text weight="semibold" style={{width: '100%'}}>
-                                                {flexRender(header.column.columnDef.header, header.getContext())}
-                                            </Text>
-                                        )}
-                                    </TableHeaderCell>
-                                )
-                            ))}
-                        </TableRow>
-                    ))}
-                </TableHeader>
-                <TableBody>
-                    {rows.map((row, index) => (
-                            <MemoizedTableRow
-                                key={row.id}
-                                row={row}
-                                index={index}
-                                onClick={onRowClick}
-                            />
-                        )
-                    )}
-                </TableBody>
-            </FluentTable>
+            <div className={styles.body}>
+                <FluentTable
+                    {...others}
+                    aria-rowcount={table.getRowCount() + headerGroups.length}
+                    aria-colcount={table.getAllLeafColumns().length}
+                    aria-busy={loading}
+                >
+                    <TableHeader>
+                        {headerGroups.map((headerGroup) => (
+                            <TableRow key={headerGroup.id}>
+                                {headerGroup.headers.map((header) => (
+                                    (
+                                        <TableHeaderCell
+                                            key={header.id}
+                                            colSpan={header.colSpan}
+                                            className={header.column.getCanSort() ? 'table-header-button' : ''}
+                                            aria-sort={header.column.getIsSorted() ?
+                                                header.column.getIsSorted() === 'asc' ? 'ascending' : 'descending'
+                                                : 'none'
+                                            }
+                                        >
+                                            {header.column.getCanSort() ? (
+                                                <Button
+                                                    appearance="transparent"
+                                                    size="small"
+                                                    onClick={header.column.getToggleSortingHandler()}
+                                                    style={{width: '100%', justifyContent: 'flex-start', fontWeight: 600}}
+                                                >
+                                                    {flexRender(header.column.columnDef.header, header.getContext())}
+                                                </Button>
+                                            ) : (
+                                                <Text weight="semibold" style={{width: '100%'}}>
+                                                    {flexRender(header.column.columnDef.header, header.getContext())}
+                                                </Text>
+                                            )}
+                                        </TableHeaderCell>
+                                    )
+                                ))}
+                            </TableRow>
+                        ))}
+                    </TableHeader>
+                    <TableBody>
+                        {rows.map((row, index) => (
+                                <MemoizedTableRow
+                                    key={row.id}
+                                    row={row}
+                                    index={index}
+                                    onClick={onRowClick}
+                                />
+                            )
+                        )}
+                    </TableBody>
+                </FluentTable>
+                {loading && (
+                    <div className={styles.loadingOverlay}>
+                        <Spinner label="Loading table data"/>
+                    </div>
+                )}
+            </div>
             <br/>
             {data.length > 0 && (
                 <div
