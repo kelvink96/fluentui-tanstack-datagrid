@@ -170,7 +170,7 @@ Pass `rowCount` (the total on the server) to let the server do the paging and so
 - `pagination` and `sorting` are optional: without them the grid tracks the state itself and only reports changes (they also work this way without `rowCount`).
 - A sort change also asks for page 1 through `onPaginationChange`. Changing the page size keeps the first visible row on screen, so the page index may change too.
 - Keep `loading` on while a page is fetched; the table, its controls and the overlay stay rendered while `data` is empty.
-- Selection: pass `getRowId`. Selected rows on other pages stay selected, and `onSelectionChange` receives them all (the grid remembers rows it has seen). Without `getRowId`, ids are positions within a page and will collide across pages.
+- Selection: pass `getRowId`. Selected rows on other pages stay selected, and `onSelectionChange` receives them all (the grid remembers rows it has seen). Cross-page selection requires `getRowId`. Without it, ids are positions within a page and would collide across pages, so the selection is cleared (and `onSelectionChange` called with `[]`) whenever the page or sort changes.
 - Column filters stay client-side and only narrow the rows of the current page; the counts still come from `rowCount`. Send your own search or filter to the server and update `data` and `rowCount` instead.
 - `rowCount={0}` shows the empty state.
 

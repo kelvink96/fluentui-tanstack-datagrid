@@ -861,6 +861,48 @@ describe('Table', () => {
         });
     });
 
+    describe('server-side selection without getRowId', () => {
+        const server: Row[] = Array.from({length: 30}, (_, i) => ({name: `User ${i + 1}`, age: i}));
+        const ui = (pageIndex: number, onSelectionChange = vi.fn(), sorting: {id: string; desc: boolean}[] = []) => (
+            <FluentProvider theme={webLightTheme}>
+                <Table
+                    data={server.slice(pageIndex * 10, pageIndex * 10 + 10)}
+                    columns={columns}
+                    rowCount={server.length}
+                    pagination={{pageIndex, pageSize: 10}}
+                    sorting={sorting}
+                    selectable
+                    onSelectionChange={onSelectionChange}
+                />
+            </FluentProvider>
+        );
+
+        it('clears the selection when the page changes, as row ids are page-local', async () => {
+            const user = userEvent.setup();
+            const onSelectionChange = vi.fn();
+            const {rerender} = render(ui(0, onSelectionChange));
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+            expect(onSelectionChange).toHaveBeenLastCalledWith([server[1]]);
+
+            rerender(ui(1, onSelectionChange));
+
+            expect(screen.getAllByRole('row')[2]).toHaveAttribute('aria-selected', 'false');
+            expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+        });
+
+        it('clears the selection when the sort changes', async () => {
+            const user = userEvent.setup();
+            const onSelectionChange = vi.fn();
+            const {rerender} = render(ui(0, onSelectionChange));
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+
+            rerender(ui(0, onSelectionChange, [{id: 'name', desc: true}]));
+
+            expect(screen.getAllByRole('row')[2]).toHaveAttribute('aria-selected', 'false');
+            expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+        });
+    });
+
     describe('virtualisation', () => {
         const VIEWPORT_PX = 400;
         const ROW_PX = 40;

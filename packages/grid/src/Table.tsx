@@ -425,6 +425,15 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         }
     }
 
+    // Server-side without getRowId, row ids are positions within the page, so a selection made on one page or
+    // sort order would point at different rows on the next.
+    const pageSortKey = `${pageIndex}:${JSON.stringify(sorting)}`;
+    const [prevPageSortKey, setPrevPageSortKey] = useState(pageSortKey);
+    if (prevPageSortKey !== pageSortKey) {
+        setPrevPageSortKey(pageSortKey);
+        if (serverSide && !getRowId) setRowSelection({});
+    }
+
     const onSelectionChangeRef = useRef(onSelectionChange);
     useEffect(() => {
         onSelectionChangeRef.current = onSelectionChange;
@@ -438,6 +447,15 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         if (!getRowId && !serverSide) onSelectionChangeRef.current?.([]);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- only a row count change clears the selection
     }, [data.length]);
+    const isFirstPageSortRender = useRef(true);
+    useEffect(() => {
+        if (isFirstPageSortRender.current) {
+            isFirstPageSortRender.current = false;
+            return;
+        }
+        if (!getRowId && serverSide) onSelectionChangeRef.current?.([]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- only a page or sort change clears the selection
+    }, [pageSortKey]);
 
     // Server-side mode only sees one page of rows at a time, so remember each row seen to report selected rows
     // that are on other pages.
