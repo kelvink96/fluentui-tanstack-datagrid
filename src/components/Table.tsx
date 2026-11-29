@@ -15,12 +15,12 @@ import {
     Text
 } from '@fluentui/react-components';
 import {ArrowNextFilled, ArrowPreviousFilled, ChevronLeftFilled, ChevronRightFilled} from '@fluentui/react-icons';
-import {memo, ReactElement, useCallback, useMemo, useState} from "react";
+import {memo, ReactElement, useCallback, useMemo, useRef, useState} from "react";
 
-import {flexRender, PaginationState, RowData, useTable} from '@tanstack/react-table';
+import {flexRender, PaginationState, Row, RowData, useTable} from '@tanstack/react-table';
 import {Empty} from './Empty';
 import {Flex} from './Flex';
-import {gridFeatures, GridColumnDef} from './gridFeatures';
+import {gridFeatures, GridColumnDef, GridFeatures} from './gridFeatures';
 
 const useStyles = makeStyles({
     focusVisible: {
@@ -40,7 +40,9 @@ export type TableProps<TData extends RowData> = Partial<FluentTableProps> & {
     showPageLength?: boolean;
     showPageSelector?: boolean;
     pageCount?: number;
-    loading?: boolean
+    loading?: boolean;
+    /** Called when a row is clicked, or activated with Enter/Space. Rows are only focusable when set. */
+    onRowClick?: (row: Row<GridFeatures, TData>) => void;
 };
 
 // Memoized TableRow component
@@ -48,6 +50,8 @@ const MemoizedTableRow = memo(
     ({row, onClick, index}: { row: any; onClick?: (row: any) => void; index: number }) => {
         const styles = useStyles();
         const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+            // Ignore keys pressed on controls inside the row (buttons, menus, ...).
+            if (e.target !== e.currentTarget) return;
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 onClick?.(row);
@@ -58,17 +62,15 @@ const MemoizedTableRow = memo(
             <TableRow
                 key={row.id}
                 style={{borderBottom: 'none', marginBottom: '10px'}}
-                onClick={() => onClick?.(row)}
-                onKeyDown={handleKeyDown}
-                tabIndex={0}
-                role="row"
+                onClick={onClick ? () => onClick(row) : undefined}
+                onKeyDown={onClick ? handleKeyDown : undefined}
+                tabIndex={onClick ? 0 : undefined}
                 aria-rowindex={index + 1}
-                className={styles.focusVisible}
+                className={onClick ? styles.focusVisible : undefined}
             >
                 {row.getAllCells().map((cell: any, cellIndex: number) => (
                     <TableCell
                         key={cell.id}
-                        role="cell"
                         aria-colindex={cellIndex + 1}
                     >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -78,7 +80,8 @@ const MemoizedTableRow = memo(
         );
     },
     (prevProps, nextProps) => {
-        return prevProps.row.id === nextProps.row.id &&
+        return prevProps.onClick === nextProps.onClick &&
+            prevProps.row.id === nextProps.row.id &&
             JSON.stringify(prevProps.row.original) === JSON.stringify(nextProps.row.original);
     }
 );
@@ -93,6 +96,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         showPagination = true,
         pageCount,
         loading,
+        onRowClick,
         ...others
     } = props;
     const [{pageIndex, pageSize}, setPagination] = useState<PaginationState>({
@@ -108,32 +112,34 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         [pageIndex, pageSize]
     );
 
-    const handleTableKeyDown = useCallback((e: React.KeyboardEvent) => {
-        const focusableElements = document.querySelectorAll('tr[tabindex="0"]');
-        const currentIndex = Array.from(focusableElements).indexOf(document.activeElement as HTMLElement);
+    const regionRef = useRef<HTMLDivElement>(null);
 
+    const handleTableKeyDown = useCallback((e: React.KeyboardEvent) => {
+        // Only react to keys pressed on one of this table's own rows, never on
+        // controls such as the page size select or the "Go to page" spin button.
+        const rows = Array.from(regionRef.current?.querySelectorAll<HTMLElement>('tbody tr[tabindex="0"]') ?? []);
+        const currentIndex = rows.indexOf(e.target as HTMLElement);
+        if (currentIndex === -1) return;
+
+        let next: HTMLElement | undefined;
         switch (e.key) {
             case 'ArrowDown':
-                e.preventDefault();
-                if (currentIndex < focusableElements.length - 1) {
-                    (focusableElements[currentIndex + 1] as HTMLElement).focus();
-                }
+                next = rows[Math.min(currentIndex + 1, rows.length - 1)];
                 break;
             case 'ArrowUp':
-                e.preventDefault();
-                if (currentIndex > 0) {
-                    (focusableElements[currentIndex - 1] as HTMLElement).focus();
-                }
+                next = rows[Math.max(currentIndex - 1, 0)];
                 break;
             case 'Home':
-                e.preventDefault();
-                (focusableElements[0] as HTMLElement).focus();
+                next = rows[0];
                 break;
             case 'End':
-                e.preventDefault();
-                (focusableElements[focusableElements.length - 1] as HTMLElement).focus();
+                next = rows[rows.length - 1];
                 break;
+            default:
+                return;
         }
+        e.preventDefault();
+        next?.focus();
     }, []);
 
     const table = useTable({
@@ -163,6 +169,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
 
     return (
         <div
+            ref={regionRef}
             role="region"
             aria-label="Data table with pagination"
             onKeyDown={handleTableKeyDown}
@@ -215,6 +222,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                 key={row.id}
                                 row={row}
                                 index={index}
+                                onClick={onRowClick}
                             />
                         )
                     )}
