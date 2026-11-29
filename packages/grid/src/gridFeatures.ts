@@ -4,6 +4,7 @@ import {
     createSortedRowModel,
     RowData,
     rowPaginationFeature,
+    rowSelectionFeature,
     rowSortingFeature,
     sortFn_alphanumeric,
     sortFn_basic,
@@ -16,6 +17,7 @@ import {
 export const gridFeatures = tableFeatures({
     rowSortingFeature,
     rowPaginationFeature,
+    rowSelectionFeature,
     sortedRowModel: createSortedRowModel(),
     paginatedRowModel: createPaginatedRowModel(),
     sortFns: {

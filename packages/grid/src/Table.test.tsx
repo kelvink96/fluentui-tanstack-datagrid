@@ -336,4 +336,56 @@ describe('Table', () => {
             expect(await axe(container)).toHaveNoViolations();
         });
     });
+
+    describe('row selection', () => {
+        it('has no checkbox column unless selectable', () => {
+            renderTable();
+            expect(screen.queryAllByRole('checkbox')).toEqual([]);
+        });
+
+        it('selects a row with its checkbox and reports the selected data', async () => {
+            const user = userEvent.setup();
+            const onSelectionChange = vi.fn();
+            renderTable({selectable: true, onSelectionChange});
+
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+
+            const rows = screen.getAllByRole('row');
+            expect(rows[2]).toHaveAttribute('aria-selected', 'true');
+            expect(rows[1]).toHaveAttribute('aria-selected', 'false');
+            expect(onSelectionChange).toHaveBeenLastCalledWith([data[1]]);
+        });
+
+        it('selects every row on the page with select-all, showing a mixed state for partial selection', async () => {
+            const user = userEvent.setup();
+            const onSelectionChange = vi.fn();
+            renderTable({selectable: true, onSelectionChange});
+            const all = screen.getByRole('checkbox', {name: 'Select all rows'});
+
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+            expect(all).toBePartiallyChecked();
+
+            await user.click(all);
+            expect(all).toBeChecked();
+            expect(onSelectionChange).toHaveBeenLastCalledWith(data);
+
+            await user.click(all);
+            expect(all).not.toBeChecked();
+            expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+        });
+
+        it('does not trigger onRowClick when using the checkbox', async () => {
+            const user = userEvent.setup();
+            const onRowClick = vi.fn();
+            renderTable({selectable: true, onRowClick});
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+            await user.keyboard(' ');
+            expect(onRowClick).not.toHaveBeenCalled();
+        });
+
+        it('has no axe violations', async () => {
+            const {container} = renderTable({selectable: true});
+            expect(await axe(container)).toHaveNoViolations();
+        });
+    });
 });
