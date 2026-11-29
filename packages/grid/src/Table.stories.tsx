@@ -131,6 +131,13 @@ export const ResizableColumns: Story = {
     args: {selectable: true, initialPageSize: 5},
 }
 
+const filterableColumns: GridColumnDef<Person>[] = columns.map((column) => ({...column, enableColumnFilter: true}))
+
+/** Columns opt in with `enableColumnFilter: true`. Typing in a filter narrows the rows (case-insensitive "contains"), updates "Showing x of y rows" and returns to page 1. */
+export const ColumnFilters: Story = {
+    args: {columns: filterableColumns, showPageCount: true, initialPageSize: 5},
+}
+
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */
 export const DarkTheme: Story = {
     globals: {theme: 'dark'},

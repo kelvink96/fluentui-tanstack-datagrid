@@ -671,4 +671,72 @@ describe('Table', () => {
             expect(await axe(container)).toHaveNoViolations();
         });
     });
+
+    describe('column filters', () => {
+        const filterColumns: GridColumnDef<Row>[] = [
+            {accessorKey: 'name', header: 'Name', enableColumnFilter: true},
+            {accessorKey: 'age', header: 'Age'}
+        ];
+        const many: Row[] = Array.from({length: 25}, (_, i) => ({name: i < 3 ? `Zed ${i}` : `Person ${i}`, age: i}));
+        const filterBox = (name = 'Name') => screen.getByRole('textbox', {name: `Filter ${name}`});
+
+        it('shows no filter for columns that have not opted in', () => {
+            renderTable();
+            expect(screen.queryByRole('textbox')).toBeNull();
+        });
+
+        it('shows a labelled filter only for opted-in columns', () => {
+            renderTable({columns: filterColumns});
+            expect(screen.getAllByRole('textbox')).toHaveLength(1);
+            expect(filterBox()).toBeInTheDocument();
+        });
+
+        it('narrows the rows as you type, ignoring case', async () => {
+            const user = userEvent.setup();
+            renderTable({columns: filterColumns});
+            await user.type(filterBox(), 'AL');
+            expect(names()).toEqual(['Alice']);
+            await user.clear(filterBox());
+            expect(names()).toEqual(['Bob', 'Alice', 'Carol']);
+        });
+
+        it('updates the row counts and returns to page 1', async () => {
+            const user = userEvent.setup();
+            renderTable({columns: filterColumns, data: many, initialPageSize: 5, showPageCount: true});
+            await user.click(screen.getByRole('button', {name: 'Next page'}));
+            expect(screen.getByText(/Page/).parentElement).toHaveTextContent(/Page\s*2 of 5/);
+            await user.type(filterBox(), 'Zed');
+            expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 3 of 3 rows');
+            expect(screen.getByText(/Page/).parentElement).toHaveTextContent(/Page\s*1 of 1/);
+        });
+
+        it('shows an empty state, keeping the filter, when nothing matches', async () => {
+            const user = userEvent.setup();
+            renderTable({columns: filterColumns});
+            await user.type(filterBox(), 'nobody');
+            expect(screen.getByText('No matching rows.')).toBeInTheDocument();
+            expect(filterBox()).toHaveValue('nobody');
+            await user.clear(filterBox());
+            expect(screen.queryByText('No matching rows.')).toBeNull();
+        });
+
+        it('does not sort when the filter is used', async () => {
+            const user = userEvent.setup();
+            renderTable({columns: filterColumns});
+            await user.type(filterBox(), 'a ');
+            expect(screen.getByRole('columnheader', {name: /Name/})).toHaveAttribute('aria-sort', 'none');
+        });
+
+        it('has no axe violations', async () => {
+            const {container} = renderTable({columns: filterColumns});
+            expect(await axe(container)).toHaveNoViolations();
+        });
+
+        it('has no axe violations with no matches', async () => {
+            const user = userEvent.setup();
+            const {container} = renderTable({columns: filterColumns});
+            await user.type(filterBox(), 'nobody');
+            expect(await axe(container)).toHaveNoViolations();
+        });
+    });
 });

@@ -1,10 +1,13 @@
 import {
     ColumnDef,
+    columnFilteringFeature,
     columnResizingFeature,
     columnSizingFeature,
     columnVisibilityFeature,
+    createFilteredRowModel,
     createPaginatedRowModel,
     createSortedRowModel,
+    filterFn_includesString,
     RowData,
     rowPaginationFeature,
     rowSelectionFeature,
@@ -21,11 +24,16 @@ export const gridFeatures = tableFeatures({
     columnSizingFeature,
     columnResizingFeature,
     columnVisibilityFeature,
+    columnFilteringFeature,
     rowSortingFeature,
     rowPaginationFeature,
     rowSelectionFeature,
+    filteredRowModel: createFilteredRowModel(),
     sortedRowModel: createSortedRowModel(),
     paginatedRowModel: createPaginatedRowModel(),
+    filterFns: {
+        includesString: filterFn_includesString
+    },
     sortFns: {
         basic: sortFn_basic,
         alphanumeric: sortFn_alphanumeric,

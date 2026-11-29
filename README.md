@@ -9,6 +9,7 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 - Fluent UI table markup (`Table`, `TableRow`, ...) driven by TanStack Table v9.
 - Client-side column sorting: click a sortable header to cycle ascending, descending, off. Headers expose `aria-sort`.
 - Client-side pagination: first/previous/next/last buttons, a "Go to page" input (out-of-range values are clamped) and a rows-per-page select (5, 10, 20, 50).
+- Per-column text filters: opt a column in with `enableColumnFilter: true`. Filtering is a case-insensitive "contains" match, returns to the first page and updates the row counts; when nothing matches the table shows "No matching rows."
 - Optional "Showing x of y rows" summary.
 - Optional row activation through `onRowClick` (mouse, Enter or Space), with arrow-key navigation between rows.
 - Loading state (`loading`) and an empty state when `data` is empty.
@@ -17,7 +18,7 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 
 ## Not yet
 
-- No built-in search or filtering. The demo filters the array itself and passes the result as `data`.
+- No global search and no non-text filters (numbers, dates, selects). The demo's search filters the array itself and passes the result as `data`.
 - No server-side (manual) pagination or sorting; all rows must be in memory.
 - No column reordering, pinning or virtualization.
 - No responsive layout work beyond what Fluent UI provides.
@@ -99,7 +100,7 @@ export function App() {
 }
 ```
 
-Use `GridColumnDef<TData>` for column definitions rather than TanStack's `ColumnDef`: TanStack v9 is opt-in per feature and the grid registers only sorting and pagination (see `packages/grid/src/gridFeatures.ts`). `apps/demo/src/pages/Demo.tsx` shows a fuller example with custom cells, search, avatars and a menu.
+Use `GridColumnDef<TData>` for column definitions rather than TanStack's `ColumnDef`: TanStack v9 is opt-in per feature and the grid registers only sorting, filtering, pagination, selection, column visibility and sizing (see `packages/grid/src/gridFeatures.ts`). `apps/demo/src/pages/Demo.tsx` shows a fuller example with custom cells, search, avatars and a menu.
 
 ### Props
 
@@ -127,6 +128,7 @@ Use `GridColumnDef<TData>` for column definitions rather than TanStack's `Column
 - Header cells expose `aria-sort`; the table sets `aria-rowcount` and `aria-colcount`, and rows and cells set `aria-rowindex` and `aria-colindex`.
 - Sortable headers are buttons: Tab to one and press Enter or Space.
 - Each data column header has a resize handle (`role="separator"`, labelled "Resize <header> column"). Drag it with the pointer, or Tab to it and press Left or Right Arrow to change the width by 10px. Columns start at 180px and cannot be made narrower; the table scrolls horizontally when the columns no longer fit. The selection column is not resizable, and a column can opt out with `enableResizing: false` in its definition.
+- Columns with `enableColumnFilter: true` show a text input under the header, labelled "Filter <header>". It is a normal tab stop, and typing filters immediately. Filters are not applied to columns that do not opt in.
 - When `onRowClick` is set, rows are in the tab order. Enter or Space activates the focused row, Up/Down move between rows and Home/End jump to the first or last row on the page. Keys pressed on controls inside a row (buttons, menus) are not intercepted.
 - Pagination buttons, the "Go to page" input and the rows-per-page select have accessible names.
 - Tests run [vitest-axe](https://github.com/chaance/vitest-axe) against the grid. This does not replace manual testing with a screen reader.

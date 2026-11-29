@@ -3,6 +3,7 @@ import {
     Checkbox,
     makeStyles,
     mergeClasses,
+    Input,
     Menu,
     MenuItemCheckbox,
     MenuList,
@@ -50,6 +51,10 @@ const columnStyle = (id: string, size: number, columnSizing: ColumnSizingState) 
     return columnSizing[id] === undefined ? undefined : {width: `${size}px`};
 };
 
+/** Readable column name for labels: the header when it is a string, otherwise the column id. */
+const columnLabel = (column: {id: string; columnDef: {header?: unknown}}) =>
+    typeof column.columnDef.header === 'string' ? column.columnDef.header : column.id;
+
 /** Checkbox state for the select-all header: all rows on the page, some of them, or none. */
 const pageSelectionState = (table: {getIsAllPageRowsSelected(): boolean; getIsSomePageRowsSelected(): boolean}) => {
     if (table.getIsAllPageRowsSelected()) return true;
@@ -89,6 +94,16 @@ const useStyles = makeStyles({
     },
     body: {
         position: 'relative'
+    },
+    headerContent: {
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'stretch',
+        rowGap: '4px'
+    },
+    noMatches: {
+        textAlign: 'center',
+        paddingBlock: '16px'
     },
     headerCell: {
         position: 'relative'
@@ -356,8 +371,14 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
 
     const allColumns = useMemo<GridColumnDef<TData>[]>(
         () => {
-            // Every data column starts at, and may not shrink below, the minimum width.
-            const sized = columns.map((column) => ({size: MIN_COLUMN_WIDTH_PX, minSize: MIN_COLUMN_WIDTH_PX, ...column}));
+            // Every data column starts at, and may not shrink below, the minimum width, and has no filter unless it opts in.
+            const sized = columns.map((column) => ({
+                size: MIN_COLUMN_WIDTH_PX,
+                minSize: MIN_COLUMN_WIDTH_PX,
+                enableColumnFilter: false,
+                filterFn: 'includesString' as const,
+                ...column
+            }));
             return selectable ? [selectionColumn<TData>(), ...sized] : sized;
         },
         [selectable, columns]
@@ -492,6 +513,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                                 : 'none'
                                             }
                                         >
+                                            <div className={styles.headerContent}>
                                             {header.column.getCanSort() ? (
                                                 <Button
                                                     appearance="transparent"
@@ -506,12 +528,22 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                                     {flexRender(header.column.columnDef.header, header.getContext())}
                                                 </Text>
                                             )}
+                                            {header.column.getCanFilter() && (
+                                                <Input
+                                                    size="small"
+                                                    aria-label={`Filter ${columnLabel(header.column)}`}
+                                                    placeholder="Filter"
+                                                    value={String(header.column.getFilterValue() ?? '')}
+                                                    onChange={(_e, d) => header.column.setFilterValue(d.value || undefined)}
+                                                />
+                                            )}
+                                            </div>
                                             {header.column.getCanResize() && (
                                                 <ColumnResizeHandle
                                                     header={header}
                                                     table={table}
                                                     columnSizing={columnSizing}
-                                                    label={typeof header.column.columnDef.header === 'string' ? header.column.columnDef.header : header.column.id}
+                                                    label={columnLabel(header.column)}
                                                 />
                                             )}
                                         </TableHeaderCell>
@@ -532,6 +564,13 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                     columnSizing={columnSizing}
                                 />
                             )
+                        )}
+                        {rows.length === 0 && (
+                            <TableRow>
+                                <TableCell colSpan={visibleColumnCount} className={styles.noMatches}>
+                                    <Text>No matching rows.</Text>
+                                </TableCell>
+                            </TableRow>
                         )}
                     </TableBody>
                 </FluentTable>
