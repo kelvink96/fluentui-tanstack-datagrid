@@ -739,4 +739,125 @@ describe('Table', () => {
             expect(await axe(container)).toHaveNoViolations();
         });
     });
+
+    describe('server-side mode', () => {
+        // The consumer owns the rows: `data` is what the server returned for the current page.
+        const server: Row[] = Array.from({length: 95}, (_, i) => ({name: `User ${String(i + 1).padStart(2, '0')}`, age: 90 - i}));
+        const serverProps = (pageIndex: number, pageSize = 10) => ({
+            data: server.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize),
+            rowCount: server.length,
+            pagination: {pageIndex, pageSize},
+            showPageCount: true
+        });
+        const button = (name: string) => screen.getByRole('button', {name});
+
+        it('shows the rows it is given and paginates from the server total', () => {
+            renderTable(serverProps(2));
+            expect(names()).toEqual(server.slice(20, 30).map((r) => r.name));
+            expect(screen.getByText(/Showing 10 of 95 rows/)).toBeInTheDocument();
+            expect(screen.getByText(/Page/).parentElement).toHaveTextContent(/Pages*3 of 10/);
+            expect(button('Last page')).toBeEnabled();
+        });
+
+        it('reports page changes instead of changing the page itself', async () => {
+            const user = userEvent.setup();
+            const onPaginationChange = vi.fn();
+            renderTable({...serverProps(0), onPaginationChange});
+
+            await user.click(button('Next page'));
+            expect(onPaginationChange).toHaveBeenLastCalledWith({pageIndex: 1, pageSize: 10});
+            await user.click(button('Last page'));
+            expect(onPaginationChange).toHaveBeenLastCalledWith({pageIndex: 9, pageSize: 10});
+            // Still the controlled page until the consumer passes a new one.
+            expect(names()[0]).toBe('User 01');
+        });
+
+        it('reports a new page size, keeping the first visible row on screen', async () => {
+            const user = userEvent.setup();
+            const onPaginationChange = vi.fn();
+            renderTable({...serverProps(3), onPaginationChange});
+            await user.selectOptions(screen.getByRole('combobox', {name: 'Rows per page'}), '20');
+            expect(onPaginationChange).toHaveBeenLastCalledWith({pageIndex: 1, pageSize: 20});
+        });
+
+        it('does not sort the rows itself and reports the sort', async () => {
+            const user = userEvent.setup();
+            const onSortingChange = vi.fn();
+            renderTable({...serverProps(0), onSortingChange});
+            await user.click(within(screen.getByRole('columnheader', {name: /Name/})).getByRole('button'));
+            expect(onSortingChange).toHaveBeenLastCalledWith([{id: 'name', desc: false}]);
+            expect(names()[0]).toBe('User 01');
+        });
+
+        it('shows the controlled sorting on the header', () => {
+            renderTable({...serverProps(0), sorting: [{id: 'age', desc: true}]});
+            expect(screen.getByRole('columnheader', {name: /Age/})).toHaveAttribute('aria-sort', 'descending');
+            expect(names()[0]).toBe('User 01');
+        });
+
+        it('returns to the first page when the sort changes', async () => {
+            const user = userEvent.setup();
+            const onPaginationChange = vi.fn();
+            renderTable({...serverProps(4), onPaginationChange});
+            await user.click(within(screen.getByRole('columnheader', {name: /Name/})).getByRole('button'));
+            expect(onPaginationChange).toHaveBeenLastCalledWith({pageIndex: 0, pageSize: 10});
+        });
+
+        it('keeps the page when a shorter page of rows arrives', () => {
+            const ui = (d: Row[]) => (
+                <FluentProvider theme={webLightTheme}>
+                    <Table data={d} columns={columns} rowCount={95} pagination={{pageIndex: 9, pageSize: 10}}/>
+                </FluentProvider>
+            );
+            const {rerender} = render(ui(server.slice(80, 90)));
+            rerender(ui(server.slice(90)));
+            expect(names()).toHaveLength(5);
+            expect(screen.getByText(/Page/).parentElement).toHaveTextContent(/Pages*10 of 10/);
+        });
+
+        it('keeps the table, its controls and the overlay while a page is loading', () => {
+            renderTable({...serverProps(1), data: [], loading: true});
+            expect(screen.getByRole('progressbar')).toBeInTheDocument();
+            expect(screen.getByRole('spinbutton')).toHaveValue('2');
+        });
+
+        it('works uncontrolled: owns the page and reports it', async () => {
+            const user = userEvent.setup();
+            const onPaginationChange = vi.fn();
+            renderTable({data: server.slice(0, 10), rowCount: 95, onPaginationChange});
+            await user.click(button('Next page'));
+            expect(onPaginationChange).toHaveBeenLastCalledWith({pageIndex: 1, pageSize: 10});
+            expect(screen.getByRole('spinbutton')).toHaveValue('2');
+        });
+
+        it('keeps rows selected on other pages and reports all of them', async () => {
+            const user = userEvent.setup();
+            const onSelectionChange = vi.fn();
+            const ui = (pageIndex: number) => (
+                <FluentProvider theme={webLightTheme}>
+                    <Table
+                        {...serverProps(pageIndex)}
+                        columns={columns}
+                        selectable
+                        getRowId={(r) => r.name}
+                        onSelectionChange={onSelectionChange}
+                    />
+                </FluentProvider>
+            );
+            const {rerender} = render(ui(0));
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+            rerender(ui(1));
+            // The new page's rows are not selected, and the data change does not drop the old selection.
+            expect(screen.getAllByRole('row')[1]).toHaveAttribute('aria-selected', 'false');
+            expect(onSelectionChange).toHaveBeenLastCalledWith([server[1]]);
+
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+            expect(onSelectionChange).toHaveBeenLastCalledWith([server[1], server[10]]);
+
+            rerender(ui(0));
+            expect(screen.getAllByRole('row')[2]).toHaveAttribute('aria-selected', 'true');
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+            expect(onSelectionChange).toHaveBeenLastCalledWith([server[10]]);
+        });
+    });
 });

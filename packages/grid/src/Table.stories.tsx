@@ -1,4 +1,5 @@
-import {useMemo, useState} from 'react'
+import {useEffect, useMemo, useState} from 'react'
+import type {PaginationState, SortingState} from '@tanstack/react-table'
 import type {Meta, StoryObj} from '@storybook/react-vite'
 import {fn} from 'storybook/test'
 import {Badge, SearchBox, Text} from '@fluentui/react-components'
@@ -136,6 +137,59 @@ const filterableColumns: GridColumnDef<Person>[] = columns.map((column) => ({...
 /** Columns opt in with `enableColumnFilter: true`. Typing in a filter narrows the rows (case-insensitive "contains"), updates "Showing x of y rows" and returns to page 1. */
 export const ColumnFilters: Story = {
     args: {columns: filterableColumns, showPageCount: true, initialPageSize: 5},
+}
+
+const SERVER_DELAY_MS = 600
+
+/** Stands in for an API: sorts the whole data set, then returns one page of it and the total, after a delay. */
+function fetchPage({pageIndex, pageSize}: PaginationState, sorting: SortingState): Promise<{rows: Person[]; total: number}> {
+    const [sort] = sorting
+    const sorted = sort
+        ? [...people].sort((a, b) => String(a[sort.id as keyof Person]).localeCompare(String(b[sort.id as keyof Person])) * (sort.desc ? -1 : 1))
+        : people
+    const rows = sorted.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize)
+    return new Promise((resolve) => setTimeout(() => resolve({rows, total: sorted.length}), SERVER_DELAY_MS))
+}
+
+function ServerSideExample(args: React.ComponentProps<typeof Table<Person>>) {
+    const [pagination, setPagination] = useState<PaginationState>({pageIndex: 0, pageSize: 5})
+    const [sorting, setSorting] = useState<SortingState>([])
+    const [page, setPage] = useState<{rows: Person[]; total: number}>({rows: [], total: people.length})
+    const [loading, setLoading] = useState(true)
+
+    useEffect(() => {
+        let stale = false
+        setLoading(true)
+        fetchPage(pagination, sorting).then((result) => {
+            if (stale) return
+            setPage(result)
+            setLoading(false)
+        })
+        return () => {
+            stale = true
+        }
+    }, [pagination, sorting])
+
+    return (
+        <Table
+            {...args}
+            data={page.rows}
+            rowCount={page.total}
+            pagination={pagination}
+            onPaginationChange={setPagination}
+            sorting={sorting}
+            onSortingChange={setSorting}
+            loading={loading}
+            getRowId={(row) => String(row.id)}
+            selectable
+            showPageCount
+        />
+    )
+}
+
+/** The consumer owns paging and sorting: `data` is one page, `rowCount` the server total, and changes come back through callbacks. Selection follows row ids across pages; the overlay shows while a page loads. */
+export const ServerSide: Story = {
+    render: (args) => <ServerSideExample {...args}/>,
 }
 
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */

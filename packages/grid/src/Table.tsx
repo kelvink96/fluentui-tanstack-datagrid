@@ -26,7 +26,7 @@ import {
 import {ArrowNextFilled, TableSettingsRegular, ArrowPreviousFilled, ChevronLeftFilled, ChevronRightFilled} from '@fluentui/react-icons';
 import {memo, ReactElement, useCallback, useEffect, useMemo, useRef, useState} from "react";
 
-import {Cell, ColumnSizingState, flexRender, Header, PaginationState, Row, RowData, RowSelectionState, Table as TanStackTable, Updater, useTable} from '@tanstack/react-table';
+import {Cell, ColumnSizingState, flexRender, Header, PaginationState, Row, RowData, RowSelectionState, SortingState, Table as TanStackTable, Updater, useTable} from '@tanstack/react-table';
 import {Empty} from './Empty';
 import {Flex} from './Flex';
 import {gridFeatures, GridColumnDef, GridFeatures} from './gridFeatures';
@@ -196,6 +196,23 @@ export type TableProps<TData extends RowData> = Omit<FluentTableProps, 'children
     getRowId?: (row: TData, index: number) => string;
     /** Shows a "Columns" menu above the table for showing and hiding columns. Defaults to `false`. */
     showColumnMenu?: boolean;
+    /**
+     * Total number of rows on the server. Setting it turns on server-side mode: `data` is taken to be the current
+     * page only, and the table neither slices it into pages nor sorts it. The page count, "Showing x of y rows"
+     * and the navigation buttons use this total. Column filters still apply, client-side, to the rows on the current page.
+     */
+    rowCount?: number;
+    /** Current page and page size. Makes them controlled; without it the table keeps track of them itself. */
+    pagination?: PaginationState;
+    /** Called with the new page and page size when the user changes either. */
+    onPaginationChange?: (pagination: PaginationState) => void;
+    /** Current sorting. Makes it controlled; without it the table keeps track of it itself. */
+    sorting?: SortingState;
+    /**
+     * Called with the new sorting when the user clicks a sortable header. In server-side mode the table also asks
+     * (through `onPaginationChange`) to return to the first page.
+     */
+    onSortingChange?: (sorting: SortingState) => void;
 };
 
 type ResizeHandleProps<TData extends RowData> = {
@@ -320,12 +337,37 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         onSelectionChange,
         getRowId,
         showColumnMenu = false,
+        rowCount,
+        pagination: controlledPagination,
+        onPaginationChange,
+        sorting: controlledSorting,
+        onSortingChange,
         ...others
     } = props;
-    const [{pageIndex, pageSize}, setPagination] = useState<PaginationState>({
+    const serverSide = rowCount !== undefined;
+
+    const [ownPagination, setOwnPagination] = useState<PaginationState>({
         pageIndex: 0,
         pageSize: initialPageSize ?? 10
     });
+    const [ownSorting, setOwnSorting] = useState<SortingState>([]);
+    const pagination = controlledPagination ?? ownPagination;
+    const sorting = controlledSorting ?? ownSorting;
+    const {pageIndex} = pagination;
+
+    const setPagination = (updater: Updater<PaginationState>) => {
+        const next = typeof updater === 'function' ? updater(pagination) : updater;
+        setOwnPagination(next);
+        onPaginationChange?.(next);
+    };
+
+    const handleSortingChange = (updater: Updater<SortingState>) => {
+        const next = typeof updater === 'function' ? updater(sorting) : updater;
+        setOwnSorting(next);
+        onSortingChange?.(next);
+        // The rows on page n of the old order are not those of page n of the new one.
+        if (serverSide && pageIndex !== 0) setPagination((p) => ({...p, pageIndex: 0}));
+    };
 
     const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
@@ -334,9 +376,12 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const [prevDataLength, setPrevDataLength] = useState(data.length);
     if (prevDataLength !== data.length) {
         setPrevDataLength(data.length);
-        setPagination((p) => ({...p, pageIndex: 0}));
-        // Without getRowId, row ids are positions in `data`, so a selection no longer points at the same rows.
-        if (!getRowId) setRowSelection({});
+        // In server-side mode the length of `data` is just the size of the page that arrived.
+        if (!serverSide) {
+            setPagination((p) => ({...p, pageIndex: 0}));
+            // Without getRowId, row ids are positions in `data`, so a selection no longer points at the same rows.
+            if (!getRowId) setRowSelection({});
+        }
     }
 
     const onSelectionChangeRef = useRef(onSelectionChange);
@@ -349,24 +394,26 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             isFirstRender.current = false;
             return;
         }
-        if (!getRowId) onSelectionChangeRef.current?.([]);
+        if (!getRowId && !serverSide) onSelectionChangeRef.current?.([]);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- only a row count change clears the selection
     }, [data.length]);
 
-    const pagination = useMemo(
-        () => ({
-            pageIndex,
-            pageSize
-        }),
-        [pageIndex, pageSize]
-    );
+    // Server-side mode only sees one page of rows at a time, so remember each row seen to report selected rows
+    // that are on other pages.
+    const knownRows = useRef(new Map<string, TData>());
+    const selectedRows = (selection: RowSelectionState): TData[] => {
+        const coreRows = table.getCoreRowModel().rows;
+        if (!serverSide) return coreRows.filter((row) => selection[row.id]).map((row) => row.original);
+        coreRows.forEach((row) => knownRows.current.set(row.id, row.original));
+        return Object.keys(selection)
+            .filter((id) => selection[id] && knownRows.current.has(id))
+            .map((id) => knownRows.current.get(id) as TData);
+    };
 
     const handleRowSelectionChange = (updater: Updater<RowSelectionState>) => {
         const next = typeof updater === 'function' ? updater(rowSelection) : updater;
         setRowSelection(next);
-        onSelectionChange?.(
-            table.getCoreRowModel().rows.filter((row) => next[row.id]).map((row) => row.original)
-        );
+        onSelectionChange?.(selectedRows(next));
     };
 
     const allColumns = useMemo<GridColumnDef<TData>[]>(
@@ -420,10 +467,15 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         columns: allColumns,
         getRowId,
         onPaginationChange: setPagination,
+        onSortingChange: handleSortingChange,
         onRowSelectionChange: handleRowSelectionChange,
-        //no need to pass pageCount or rowCount with client-side pagination as it is calculated automatically
+        // With client-side pagination the row count is calculated; the server provides it otherwise.
+        manualPagination: serverSide,
+        manualSorting: serverSide,
+        rowCount,
         state: {
             pagination,
+            sorting,
             rowSelection
         }
         // autoResetPageIndex: false, // turn off page index reset when sorting or filtering
@@ -437,9 +489,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             return;
         }
         if (!getRowId) return;
-        onSelectionChangeRef.current?.(
-            table.getCoreRowModel().rows.filter((row) => rowSelection[row.id]).map((row) => row.original)
-        );
+        onSelectionChangeRef.current?.(selectedRows(rowSelection));
         // eslint-disable-next-line react-hooks/exhaustive-deps -- report when the data changes, not on every selection change
     }, [data]);
 
@@ -455,7 +505,9 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const minTableWidth = table.getVisibleLeafColumns()
         .reduce((sum, column) => sum + (column.id === SELECT_COLUMN_ID ? SELECT_COLUMN_WIDTH_PX : column.getSize()), 0);
 
-    if (data.length === 0 && !loading) {
+    // A server-side page can legitimately have no rows (for example while the next one loads).
+    const isEmpty = serverSide ? rowCount === 0 : data.length === 0;
+    if (isEmpty && !loading) {
         return <Empty aria-label="No data available"/>;
     }
 
@@ -582,7 +634,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                 )}
             </div>
             <br/>
-            {data.length > 0 && (
+            {!isEmpty && (
                 <div
                     role="complementary"
                     aria-label="Table information and controls"

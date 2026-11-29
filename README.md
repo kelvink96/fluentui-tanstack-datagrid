@@ -11,6 +11,7 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 - Client-side pagination: first/previous/next/last buttons, a "Go to page" input (out-of-range values are clamped) and a rows-per-page select (5, 10, 20, 50).
 - Per-column text filters: opt a column in with `enableColumnFilter: true`. Filtering is a case-insensitive "contains" match, returns to the first page and updates the row counts; when nothing matches the table shows "No matching rows."
 - Optional "Showing x of y rows" summary.
+- Optional server-side mode (`rowCount`): you fetch each page and sort order, the grid reports page and sort changes. Selection persists across pages by row id.
 - Optional row activation through `onRowClick` (mouse, Enter or Space), with arrow-key navigation between rows.
 - Loading state (`loading`) and an empty state when `data` is empty.
 - Returns to the first page when the number of rows changes (for example after you filter the data).
@@ -19,7 +20,7 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 ## Not yet
 
 - No global search and no non-text filters (numbers, dates, selects). The demo's search filters the array itself and passes the result as `data`.
-- No server-side (manual) pagination or sorting; all rows must be in memory.
+- Server-side filtering: column filters (and your own search) work on the rows in `data`, so with server-side mode they only narrow the current page.
 - No column reordering, pinning or virtualization.
 - No responsive layout work beyond what Fluent UI provides.
 - No theming of its own. It inherits whatever `FluentProvider` theme you wrap it in; the demo uses `webLightTheme`.
@@ -121,6 +122,36 @@ Use `GridColumnDef<TData>` for column definitions rather than TanStack's `Column
 | `onSelectionChange` | `(rows: TData[]) => void` | none | Called with the data of all selected rows, including other pages. The selection is cleared (called with `[]`) when the row count changes. |
 | `getRowId` | `(row: TData, index: number) => string` | row index | Stable id per row. Selection then follows the row when the data is reordered or refetched, and `onSelectionChange` is called with the selected rows of the new data. Without it, the selection is cleared when the row count changes. |
 | `showColumnMenu` | `boolean` | `false` | Shows a "Columns" menu above the table with one checkbox per column to show or hide it. `aria-colcount` and `aria-colindex` follow the visible columns. The selection column is never listed. |
+| `rowCount` | `number` | none | Total rows on the server. Turns on server-side mode (see below): `data` is one page and is not sliced or sorted. |
+| `pagination` | `{pageIndex: number; pageSize: number}` | internal | Controlled page and page size. |
+| `onPaginationChange` | `(pagination) => void` | none | Called with the new page and page size. |
+| `sorting` | `{id: string; desc: boolean}[]` | internal | Controlled sorting. |
+| `onSortingChange` | `(sorting) => void` | none | Called with the new sorting when a sortable header is clicked. |
+
+### Server-side mode
+
+Pass `rowCount` (the total on the server) to let the server do the paging and sorting. `data` is then only the current page; the grid does not slice or sort it. The page count, "Showing x of y rows" and the navigation buttons use `rowCount`. Client-side behaviour is unchanged when `rowCount` is not set.
+
+```tsx
+<Table
+    data={page.rows}
+    rowCount={page.total}
+    pagination={pagination}          // {pageIndex, pageSize}
+    onPaginationChange={setPagination}
+    sorting={sorting}                // [{id: 'name', desc: false}]
+    onSortingChange={setSorting}
+    loading={isFetching}
+    getRowId={(row) => row.id}
+    selectable
+/>
+```
+
+- `pagination` and `sorting` are optional: without them the grid tracks the state itself and only reports changes (they also work this way without `rowCount`).
+- A sort change also asks for page 1 through `onPaginationChange`. Changing the page size keeps the first visible row on screen, so the page index may change too.
+- Keep `loading` on while a page is fetched; the table, its controls and the overlay stay rendered while `data` is empty.
+- Selection: pass `getRowId`. Selected rows on other pages stay selected, and `onSelectionChange` receives them all (the grid remembers rows it has seen). Without `getRowId`, ids are positions within a page and will collide across pages.
+- Column filters stay client-side and only narrow the rows of the current page; the counts still come from `rowCount`. Send your own search or filter to the server and update `data` and `rowCount` instead.
+- `rowCount={0}` shows the empty state.
 
 ## Keyboard and accessibility
 
