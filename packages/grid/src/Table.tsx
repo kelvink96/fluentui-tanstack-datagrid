@@ -509,6 +509,15 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         // autoResetPageIndex: false, // turn off page index reset when sorting or filtering
     });
 
+    // If the server total (or the page size) shrinks below the current page, ask for the last page that exists.
+    const lastPageIndex = serverSide ? Math.max(Math.ceil(rowCount / pagination.pageSize) - 1, 0) : 0;
+    useEffect(() => {
+        if (serverSide && pagination.pageIndex > lastPageIndex) {
+            setPagination((p) => ({...p, pageIndex: lastPageIndex}));
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- only the page position and the last page matter
+    }, [serverSide, pagination.pageIndex, lastPageIndex]);
+
     // Tell the consumer which rows are selected, but only when that has changed (a different set of rows, or a
     // row whose fields changed). Comparing by value, not by data reference, means a consumer that passes a new
     // array each render cannot trigger an update loop.

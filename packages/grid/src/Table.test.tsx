@@ -959,6 +959,37 @@ describe('Table', () => {
         });
     });
 
+    describe('server-side mode paging', () => {
+        const rowsFor = (n: number) => Array.from({length: n}, (_, i) => ({name: `User ${i}`, age: i}));
+        const ui = (rowCount: number, pageIndex: number, onPaginationChange = vi.fn()) => (
+            <FluentProvider theme={webLightTheme}>
+                <Table
+                    data={rowsFor(10)}
+                    columns={columns}
+                    rowCount={rowCount}
+                    pagination={{pageIndex, pageSize: 10}}
+                    onPaginationChange={onPaginationChange}
+                />
+            </FluentProvider>
+        );
+
+        it('moves to the last page when the total shrinks below the current page', () => {
+            const onPaginationChange = vi.fn();
+            const {rerender} = render(ui(95, 9, onPaginationChange));
+            expect(onPaginationChange).not.toHaveBeenCalled();
+
+            rerender(ui(50, 9, onPaginationChange));
+
+            expect(onPaginationChange).toHaveBeenLastCalledWith({pageIndex: 4, pageSize: 10});
+        });
+
+        it('does not touch the page when the total is zero', () => {
+            const onPaginationChange = vi.fn();
+            render(ui(0, 0, onPaginationChange));
+            expect(onPaginationChange).not.toHaveBeenCalled();
+        });
+    });
+
     describe('virtualisation', () => {
         const VIEWPORT_PX = 400;
         const ROW_PX = 40;
