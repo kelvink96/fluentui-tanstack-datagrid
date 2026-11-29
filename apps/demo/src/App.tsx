@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Button, FluentProvider, webDarkTheme, webLightTheme} from '@fluentui/react-components';
 import {ArrowLeftRegular, WeatherMoonRegular, WeatherSunnyRegular} from '@fluentui/react-icons';
-import {Flex} from './components';
+import {Flex} from './components/Flex';
 import {Landing} from './pages/Landing';
 import Demo from './pages/Demo';
 import {useRoute} from './useRoute';

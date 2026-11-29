@@ -3,7 +3,7 @@ import type {ReactElement} from "react";
 
 import {Flex} from "./Flex.tsx";
 
-import EmptyImage from "../assets/empty.svg";
+import EmptyImage from "./assets/empty.svg";
 
 type Props = React.HTMLAttributes<HTMLDivElement> & {
     h?: React.CSSProperties["height"];

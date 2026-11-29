@@ -1,6 +1,6 @@
 # Fluent TanStack Grid
 
-A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack Table v9](https://tanstack.com/table). It is a demo app plus a `Table` component in `src/components` that you can copy into your own project. It is not published to npm.
+A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack Table v9](https://tanstack.com/table), organised as a pnpm workspace: the grid is the `fluentui-tanstack-datagrid` package in `packages/grid`, and `apps/demo` is the landing page and demo app that consumes it. The package is built as a library (ESM and type declarations) but is not published to npm yet.
 
 ![Fluent TanStack Grid Screenshot](showcase.png)
 
@@ -13,7 +13,7 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 - Optional row activation through `onRowClick` (mouse, Enter or Space), with arrow-key navigation between rows.
 - Loading state (`loading`) and an empty state when `data` is empty.
 - Returns to the first page when the number of rows changes (for example after you filter the data).
-- `UserAvatar` and `Flex` helper components, and a `dateFormatter` utility used by the demo.
+- The demo app also has `UserAvatar` and `Flex` helpers and a `dateFormatter` utility; these are demo code, not part of the package.
 
 ## Not yet
 
@@ -22,7 +22,7 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 - No column resizing, reordering, pinning, row selection or virtualization.
 - No responsive layout work beyond what Fluent UI provides.
 - No theming of its own. It inherits whatever `FluentProvider` theme you wrap it in; the demo uses `webLightTheme`.
-- Not published as a package, and no Storybook or hosted demo yet.
+- Not published to npm yet, and no Storybook or hosted demo yet.
 
 ## Getting started
 
@@ -37,20 +37,20 @@ pnpm dev
 
 | Script | Purpose |
 | --- | --- |
-| `pnpm dev` | Start the Vite dev server |
-| `pnpm build` | Typecheck and build for production |
+| `pnpm dev` | Start the demo app (Vite dev server) |
+| `pnpm build` | Build the grid library, then the demo app |
 | `pnpm preview` | Serve the production build |
 | `pnpm lint` | Run ESLint |
-| `pnpm typecheck` | Run the TypeScript project references check |
+| `pnpm typecheck` | Typecheck the grid and the demo |
 | `pnpm test` | Run the Vitest suite (Testing Library and vitest-axe) |
 
 ## Using the component
 
-To use the grid in your own app, copy `src/components` (`Table`, `gridFeatures`, `Empty`, `Flex`) and install the peer packages: `@fluentui/react-components`, `@fluentui/react-icons`, `@tanstack/react-table` (v9), `react` and `react-dom` (v19).
+The package is not on npm yet, so consume it from a clone of this repository as a workspace dependency (`"fluentui-tanstack-datagrid": "workspace:*"`). Peer dependencies: `@fluentui/react-components`, `@fluentui/react-icons`, `@tanstack/react-table` (v9) and `react` (v19).
 
 ```tsx
 import {FluentProvider, webLightTheme} from '@fluentui/react-components';
-import {GridColumnDef, Table} from './components';
+import {GridColumnDef, Table} from 'fluentui-tanstack-datagrid';
 
 interface Person {
     id: number;
@@ -88,7 +88,7 @@ export function App() {
 }
 ```
 
-Use `GridColumnDef<TData>` for column definitions rather than TanStack's `ColumnDef`: TanStack v9 is opt-in per feature and the grid registers only sorting and pagination (see `src/components/gridFeatures.ts`). `src/App.tsx` shows a fuller example with custom cells, search, avatars and a menu.
+Use `GridColumnDef<TData>` for column definitions rather than TanStack's `ColumnDef`: TanStack v9 is opt-in per feature and the grid registers only sorting and pagination (see `packages/grid/src/gridFeatures.ts`). `apps/demo/src/pages/Demo.tsx` shows a fuller example with custom cells, search, avatars and a menu.
 
 ### Props
 
