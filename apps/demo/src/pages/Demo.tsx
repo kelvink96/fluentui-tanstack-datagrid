@@ -2,11 +2,21 @@ import {
     Button,
     Card,
     CardHeader,
+    Dialog,
+    DialogActions,
+    DialogBody,
+    DialogContent,
+    DialogSurface,
+    DialogTitle,
+    DrawerBody,
+    DrawerHeader,
+    DrawerHeaderTitle,
     Menu,
     MenuItem,
     MenuList,
     MenuPopover,
     MenuTrigger,
+    OverlayDrawer,
     SearchBox,
     Text,
     Title3,
@@ -14,10 +24,13 @@ import {
 } from "@fluentui/react-components"
 import {
     bundleIcon,
+    CopyFilled,
+    CopyRegular,
     DeleteFilled,
     DeleteRegular,
     EyeFilled,
     EyeRegular,
+    Dismiss24Regular,
     MoreHorizontalFilled,
     MoreHorizontalRegular
 } from "@fluentui/react-icons";
@@ -32,11 +45,25 @@ import {sampleUsers, UserData} from "../constants";
 
 import {useMemo, useState} from "react";
 
-const EditIcon = bundleIcon(EyeFilled, EyeRegular)
+const ViewIcon = bundleIcon(EyeFilled, EyeRegular)
+const CopyIcon = bundleIcon(CopyFilled, CopyRegular)
 const DeleteIcon = bundleIcon(DeleteFilled, DeleteRegular)
 const MenuIcon = bundleIcon(MoreHorizontalFilled, MoreHorizontalRegular)
 
-const columns: GridColumnDef<UserData>[] = [
+type ColumnActions = {
+    onView: (user: UserData) => void;
+    onDelete: (user: UserData) => void;
+};
+
+const copyEmail = async (email: string) => {
+    try {
+        await navigator.clipboard.writeText(email);
+    } catch {
+        // Clipboard access can be denied; there is nothing useful to show in a demo.
+    }
+};
+
+const createColumns = ({onView, onDelete}: ColumnActions): GridColumnDef<UserData>[] => [
     {
         id: 'name',
         header: 'Name',
@@ -69,35 +96,32 @@ const columns: GridColumnDef<UserData>[] = [
         id: 'actions',
         header: 'Actions',
         cell: ({row}) => {
+            const user = row.original;
+            const name = user.User.Title;
             return (
-                <Flex>
+                <Flex wrap="nowrap">
                     <Button
-                        icon={<EditIcon color={tokens.colorPaletteBlueForeground2}/>}
-                        onClick={() => {
-                            alert(row.original.Id);
-                        }}
+                        icon={<ViewIcon color={tokens.colorPaletteBlueForeground2}/>}
+                        aria-label={`View ${name}`}
+                        onClick={() => onView(user)}
                     >
                         View
                     </Button>
-                    <Button
-                        icon={<DeleteIcon color={tokens.colorPaletteRedForeground1}/>}
-                        onClick={() => {
-                            alert(row.original.Id);
-                        }}
-                    >
-                        Delete
-                    </Button>
                     <Menu>
                         <MenuTrigger disableButtonEnhancement>
-                            <Button icon={<MenuIcon/>}/>
+                            <Button icon={<MenuIcon/>} aria-label={`More actions for ${name}`}/>
                         </MenuTrigger>
-
                         <MenuPopover>
                             <MenuList>
-                                <MenuItem>New </MenuItem>
-                                <MenuItem>New Window</MenuItem>
-                                <MenuItem disabled>Open File</MenuItem>
-                                <MenuItem>Open Folder</MenuItem>
+                                <MenuItem icon={<CopyIcon/>} onClick={() => copyEmail(user.User.EMail)}>
+                                    Copy email
+                                </MenuItem>
+                                <MenuItem
+                                    icon={<DeleteIcon color={tokens.colorPaletteRedForeground1}/>}
+                                    onClick={() => onDelete(user)}
+                                >
+                                    Delete
+                                </MenuItem>
                             </MenuList>
                         </MenuPopover>
                     </Menu>
@@ -109,17 +133,22 @@ const columns: GridColumnDef<UserData>[] = [
 
 function Demo() {
     const [searchQuery, setSearchQuery] = useState('');
+    const [users, setUsers] = useState<UserData[]>(sampleUsers);
+    const [viewing, setViewing] = useState<UserData | null>(null);
+    const [deleting, setDeleting] = useState<UserData | null>(null);
+
+    const columns = useMemo(() => createColumns({onView: setViewing, onDelete: setDeleting}), []);
 
     // Filter data based on search query
     const filteredData = useMemo(() => {
-        return sampleUsers.filter(user => {
+        return users.filter(user => {
             const searchTerm = searchQuery.toLowerCase();
             const userName = user.User.Title.toLowerCase();
             const userEmail = user.User.EMail.toLowerCase();
 
             return userName.includes(searchTerm) || userEmail.includes(searchTerm);
         });
-    }, [searchQuery]);
+    }, [users, searchQuery]);
 
     return (
         <main>
@@ -139,6 +168,63 @@ function Demo() {
                     Built with 💖 by Kelvin - </Text>
                 <a href="https://github.com/kelvink96" target="_blank">kelvink96</a>
             </Flex>
+            <OverlayDrawer
+                open={viewing !== null}
+                position="end"
+                onOpenChange={(_e, data) => !data.open && setViewing(null)}
+                aria-label={viewing ? `Details for ${viewing.User.Title}` : undefined}
+            >
+                <DrawerHeader>
+                    <DrawerHeaderTitle
+                        action={
+                            <Button
+                                appearance="subtle"
+                                aria-label="Close"
+                                icon={<Dismiss24Regular/>}
+                                onClick={() => setViewing(null)}
+                            />
+                        }
+                    >
+                        {viewing?.User.Title}
+                    </DrawerHeaderTitle>
+                </DrawerHeader>
+                <DrawerBody>
+                    {viewing && (
+                        <Flex direction="column" align="flex-start" gap="12px">
+                            <UserAvatar name={viewing.User.Title} size={48}/>
+                            <Text>{viewing.User.EMail}</Text>
+                            <Text>Last modified {dateFormatter(viewing.Modified)}</Text>
+                        </Flex>
+                    )}
+                </DrawerBody>
+            </OverlayDrawer>
+            <Dialog
+                modalType="alert"
+                open={deleting !== null}
+                onOpenChange={(_e, data) => !data.open && setDeleting(null)}
+            >
+                <DialogSurface>
+                    <DialogBody>
+                        <DialogTitle>Delete {deleting?.User.Title}?</DialogTitle>
+                        <DialogContent>
+                            This removes {deleting?.User.Title} from the demo list. Reload the page to restore it.
+                        </DialogContent>
+                        <DialogActions>
+                            <Button appearance="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
+                            <Button
+                                appearance="primary"
+                                onClick={() => {
+                                    const id = deleting?.Id;
+                                    setUsers((all) => all.filter((u) => u.Id !== id));
+                                    setDeleting(null);
+                                }}
+                            >
+                                Delete
+                            </Button>
+                        </DialogActions>
+                    </DialogBody>
+                </DialogSurface>
+            </Dialog>
         </main>
     )
 }
