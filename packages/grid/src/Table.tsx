@@ -586,8 +586,12 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         pendingFocusIndex.current = null;
         row.focus();
     };
-    // Focus the row once the scroll has rendered it.
-    useLayoutEffect(focusPendingRow);
+    // Focus the row once the scroll has rendered it. If this pass did not render it, it is not coming, so forget
+    // the request rather than focusing the row whenever it next happens to render.
+    useLayoutEffect(() => {
+        focusPendingRow();
+        pendingFocusIndex.current = null;
+    });
     const visibleColumnCount = table.getVisibleLeafColumns().length;
     const hideableColumns = table.getAllLeafColumns().filter((column) => column.getCanHide());
     const columnSizing = table.state.columnSizing;

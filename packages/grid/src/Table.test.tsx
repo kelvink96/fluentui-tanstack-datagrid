@@ -1053,6 +1053,29 @@ describe('Table', () => {
                 await waitFor(() => expect(focusedIndex()).toBe(1));
             });
 
+            it('does not steal focus later when the requested row never rendered', async () => {
+                const user = userEvent.setup();
+                const {rerender} = renderVirtual({onRowClick: vi.fn()});
+                const first = bodyRows()[0];
+                first.focus();
+                // The scroll does nothing, so the End target row is never rendered.
+                HTMLElement.prototype.scrollTo = () => undefined;
+
+                await user.keyboard('{End}');
+                rerender(
+                    <FluentProvider theme={webLightTheme}>
+                        <Table data={big} columns={columns} virtualize virtualHeight={VIEWPORT_PX} rowHeight={ROW_PX} onRowClick={vi.fn()}/>
+                    </FluentProvider>
+                );
+                first.focus();
+
+                scrollTo((TOTAL - 5) * ROW_PX);
+
+                // The last row is now rendered, but the old request must not move focus to it.
+                expect(screen.getByText(`Person ${TOTAL}`)).toBeInTheDocument();
+                expect(document.activeElement?.getAttribute('aria-rowindex')).not.toBe(String(TOTAL));
+            });
+
             it('ArrowDown and ArrowUp move past the rendered window', async () => {
                 const user = userEvent.setup();
                 renderVirtual({onRowClick: vi.fn()});
