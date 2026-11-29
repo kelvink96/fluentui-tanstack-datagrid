@@ -2,7 +2,7 @@ import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {FluentProvider, webLightTheme} from '@fluentui/react-components';
 import {axe} from 'vitest-axe';
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Table} from './Table';
 import type {GridColumnDef} from './gridFeatures';
 
@@ -858,6 +858,83 @@ describe('Table', () => {
             expect(screen.getAllByRole('row')[2]).toHaveAttribute('aria-selected', 'true');
             await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
             expect(onSelectionChange).toHaveBeenLastCalledWith([server[10]]);
+        });
+    });
+
+    describe('virtualisation', () => {
+        const VIEWPORT_PX = 400;
+        const ROW_PX = 40;
+        const TOTAL = 20000;
+        const big = Array.from({length: TOTAL}, (_, i) => ({name: `Person ${i + 1}`, age: i % 90}));
+
+        // jsdom has no layout, so give the scroll container the size a browser would measure.
+        beforeEach(() => {
+            vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEWPORT_PX);
+            vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+        });
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        const renderVirtual = (props: Partial<Parameters<typeof Table<Row>>[0]> = {}) =>
+            renderTable({data: big, virtualize: true, virtualHeight: VIEWPORT_PX, rowHeight: ROW_PX, ...props});
+
+        const bodyRows = () => screen.queryAllByRole('row').filter((r) => r.hasAttribute('aria-rowindex'));
+        const scroller = () => screen.getByRole('region').querySelector<HTMLElement>('[data-virtual-scroller]')!;
+        const scrollTo = (top: number) => {
+            const el = scroller();
+            act(() => {
+                el.scrollTop = top;
+                fireEvent.scroll(el);
+            });
+        };
+
+        it('renders only the visible rows of a very large data set', () => {
+            renderVirtual();
+            const rows = bodyRows();
+            expect(rows.length).toBeGreaterThan(0);
+            expect(rows.length).toBeLessThan(40);
+            expect(rows[0]).toHaveTextContent('Person 1');
+            // The window is a viewport of rows plus overscan, which is more than a default page of 10.
+            expect(rows.length).toBeGreaterThan(10);
+            expect(scroller()).toBeInTheDocument();
+        });
+
+        it('replaces client-side pagination with scrolling', () => {
+            renderVirtual();
+            expect(screen.queryByRole('navigation', {name: 'Pagination'})).not.toBeInTheDocument();
+        });
+
+        it('reports the full data set in aria-rowcount and aria-rowindex while scrolled', () => {
+            renderVirtual();
+            expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', String(TOTAL + 1));
+
+            scrollTo(10000 * ROW_PX);
+            const rows = bodyRows();
+            const first = rows[0];
+            const index = Number(first.getAttribute('aria-rowindex'));
+            expect(index).toBeGreaterThan(9000);
+            expect(first).toHaveTextContent(`Person ${index}`);
+            expect(rows.length).toBeLessThan(40);
+        });
+
+        it('keeps the header in the DOM while scrolled', () => {
+            renderVirtual();
+            scrollTo(5000 * ROW_PX);
+            expect(screen.getByRole('columnheader', {name: /Name/})).toBeInTheDocument();
+        });
+
+        it('keeps the pager in server-side mode and virtualises the current page', () => {
+            renderVirtual({data: big.slice(0, 500), rowCount: 5000});
+            expect(screen.getByRole('navigation', {name: 'Pagination'})).toBeInTheDocument();
+            expect(bodyRows().length).toBeLessThan(40);
+            expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', '5001');
+        });
+
+        it('leaves tables without virtualize unchanged', () => {
+            renderTable({data: big});
+            expect(bodyRows()).toHaveLength(10);
+            expect(screen.getByRole('navigation', {name: 'Pagination'})).toBeInTheDocument();
         });
     });
 });

@@ -24,6 +24,7 @@ import {
     Text
 } from '@fluentui/react-components';
 import {ArrowNextFilled, TableSettingsRegular, ArrowPreviousFilled, ChevronLeftFilled, ChevronRightFilled} from '@fluentui/react-icons';
+import {useVirtualizer} from '@tanstack/react-virtual';
 import {memo, ReactElement, useCallback, useEffect, useMemo, useRef, useState} from "react";
 
 import {Cell, ColumnSizingState, flexRender, Header, PaginationState, Row, RowData, RowSelectionState, SortingState, Table as TanStackTable, Updater, useTable} from '@tanstack/react-table';
@@ -33,6 +34,13 @@ import {gridFeatures, GridColumnDef, GridFeatures} from './gridFeatures';
 
 /** Narrowest a column may get before the table scrolls horizontally instead of squeezing cells. */
 const MIN_COLUMN_WIDTH_PX = 180;
+
+/** Defaults for virtualised tables: the scrolling viewport, and the row height Fluent's medium size renders. */
+const DEFAULT_VIRTUAL_HEIGHT_PX = 480;
+const DEFAULT_ROW_HEIGHT_PX = 44;
+
+/** Extra rows rendered above and below the viewport so fast scrolling does not show blanks. */
+const VIRTUAL_OVERSCAN_ROWS = 8;
 
 /** Pixels moved by one arrow key press on a resize handle. */
 const KEYBOARD_RESIZE_STEP_PX = 10;
@@ -133,6 +141,15 @@ const useStyles = makeStyles({
     scroller: {
         overflowX: 'auto'
     },
+    virtualScroller: {
+        overflowY: 'auto'
+    },
+    stickyHeader: {
+        position: 'sticky',
+        top: 0,
+        zIndex: 1,
+        backgroundColor: tokens.colorNeutralBackground1
+    },
     bar: {
         display: 'flex',
         flexWrap: 'wrap',
@@ -213,6 +230,17 @@ export type TableProps<TData extends RowData> = Omit<FluentTableProps, 'children
      * (through `onPaginationChange`) to return to the first page.
      */
     onSortingChange?: (sorting: SortingState) => void;
+    /**
+     * Renders only the rows in view, so tens of thousands of rows stay fast. The table scrolls inside a box of
+     * `virtualHeight` with a sticky header. Without `rowCount` this replaces client-side pagination: there is no
+     * pager and every row (after sorting and filtering) is reachable by scrolling. With `rowCount` (server-side
+     * mode) the pager stays, and the current page is virtualised. Rows must be `rowHeight` tall. Defaults to `false`.
+     */
+    virtualize?: boolean;
+    /** Height in pixels of the scrolling area when `virtualize` is set. Defaults to 480. */
+    virtualHeight?: number;
+    /** Height in pixels of every row when `virtualize` is set. Defaults to 44, the height of a medium Fluent row. */
+    rowHeight?: number;
 };
 
 type ResizeHandleProps<TData extends RowData> = {
@@ -275,7 +303,10 @@ const ColumnResizeHandle = <TData extends RowData>({header, table, label, column
 type TableRowProps<TData extends RowData> = {
     row: Row<GridFeatures, TData>;
     onClick?: (row: Row<GridFeatures, TData>) => void;
+    /** Position in the full row list, which with virtualisation is not the position in the DOM. */
     index: number;
+    /** Fixed row height in pixels when virtualised, so the spacer rows add up to the right scroll height. */
+    height?: number;
     /** `undefined` when rows are not selectable. Passed down so the memoized row re-renders when it changes. */
     selected?: boolean;
     /** Passed down so the memoized row re-renders when columns are shown or hidden. */
@@ -284,7 +315,14 @@ type TableRowProps<TData extends RowData> = {
     columnSizing: ColumnSizingState;
 };
 
-const TableDataRow = <TData extends RowData>({row, onClick, index, selected, cells, columnSizing}: TableRowProps<TData>): ReactElement => {
+/** Empty row standing in for the rows that are not rendered, so the scroll height and thumb stay right. */
+const SpacerRow = ({height, colSpan}: {height: number; colSpan: number}): ReactElement => (
+    <tr aria-hidden="true" style={{height}}>
+        <td colSpan={colSpan} style={{padding: 0, border: 'none'}}/>
+    </tr>
+);
+
+const TableDataRow = <TData extends RowData>({row, onClick, index, height, selected, cells, columnSizing}: TableRowProps<TData>): ReactElement => {
     const styles = useStyles();
     const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
         // Ignore keys pressed on controls inside the row (buttons, menus, ...).
@@ -297,7 +335,7 @@ const TableDataRow = <TData extends RowData>({row, onClick, index, selected, cel
 
     return (
         <TableRow
-            style={{borderBottom: 'none', marginBottom: '10px'}}
+            style={{borderBottom: 'none', marginBottom: '10px', height}}
             onClick={onClick ? () => onClick(row) : undefined}
             onKeyDown={onClick ? handleKeyDown : undefined}
             tabIndex={onClick ? 0 : undefined}
@@ -342,6 +380,9 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         onPaginationChange,
         sorting: controlledSorting,
         onSortingChange,
+        virtualize = false,
+        virtualHeight = DEFAULT_VIRTUAL_HEIGHT_PX,
+        rowHeight = DEFAULT_ROW_HEIGHT_PX,
         ...others
     } = props;
     const serverSide = rowCount !== undefined;
@@ -470,7 +511,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         onSortingChange: handleSortingChange,
         onRowSelectionChange: handleRowSelectionChange,
         // With client-side pagination the row count is calculated; the server provides it otherwise.
-        manualPagination: serverSide,
+        // Virtualised client-side tables show every row, so there is no page to slice.
+        manualPagination: serverSide || virtualize,
         manualSorting: serverSide,
         rowCount,
         state: {
@@ -499,6 +541,20 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
 
     const styles = useStyles();
 
+    const scrollerRef = useRef<HTMLDivElement>(null);
+    const virtualizer = useVirtualizer({
+        count: rows.length,
+        getScrollElement: () => scrollerRef.current,
+        estimateSize: () => rowHeight,
+        overscan: VIRTUAL_OVERSCAN_ROWS,
+        enabled: virtualize
+    });
+    const virtualItems = virtualize ? virtualizer.getVirtualItems() : [];
+    const renderedIndexes = virtualize ? virtualItems.map((item) => item.index) : rows.map((_, index) => index);
+    const spaceAbove = virtualItems[0]?.start ?? 0;
+    const spaceBelow = virtualizer.getTotalSize() - (virtualItems[virtualItems.length - 1]?.end ?? 0);
+
+    const showPager = serverSide || !virtualize;
     const visibleColumnCount = table.getVisibleLeafColumns().length;
     const hideableColumns = table.getAllLeafColumns().filter((column) => column.getCanHide());
     const columnSizing = table.state.columnSizing;
@@ -542,7 +598,12 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                 </div>
             )}
             <div className={styles.body}>
-                <div className={styles.scroller}>
+                <div
+                    ref={scrollerRef}
+                    className={mergeClasses(styles.scroller, virtualize && styles.virtualScroller)}
+                    style={virtualize ? {maxHeight: `${virtualHeight}px`} : undefined}
+                    data-virtual-scroller={virtualize ? '' : undefined}
+                >
                 <FluentTable
                     {...others}
                     style={{minWidth: `${minTableWidth}px`, ...others.style}}
@@ -550,7 +611,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                     aria-colcount={visibleColumnCount}
                     aria-busy={loading}
                 >
-                    <TableHeader>
+                    <TableHeader className={virtualize ? styles.stickyHeader : undefined}>
                         {headerGroups.map((headerGroup) => (
                             <TableRow key={headerGroup.id}>
                                 {headerGroup.headers.map((header) => (
@@ -605,18 +666,23 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                         ))}
                     </TableHeader>
                     <TableBody>
-                        {rows.map((row, index) => (
+                        {virtualize && spaceAbove > 0 && <SpacerRow height={spaceAbove} colSpan={visibleColumnCount}/>}
+                        {renderedIndexes.map((index) => {
+                            const row = rows[index];
+                            return (
                                 <MemoizedTableRow
                                     key={row.id}
                                     row={row}
                                     index={index}
+                                    height={virtualize ? rowHeight : undefined}
                                     onClick={onRowClick}
                                     selected={selectable ? row.getIsSelected() : undefined}
                                     cells={row.getVisibleCells()}
                                     columnSizing={columnSizing}
                                 />
-                            )
-                        )}
+                            );
+                        })}
+                        {virtualize && spaceBelow > 0 && <SpacerRow height={spaceBelow} colSpan={visibleColumnCount}/>}
                         {rows.length === 0 && (
                             <TableRow>
                                 <TableCell colSpan={visibleColumnCount} className={styles.noMatches}>
@@ -634,7 +700,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                 )}
             </div>
             <br/>
-            {!isEmpty && (
+            {!isEmpty && showPager && (
                 <div
                     role="complementary"
                     aria-label="Table information and controls"
