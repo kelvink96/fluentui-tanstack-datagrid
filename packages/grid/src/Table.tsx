@@ -516,6 +516,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const styles = useStyles();
 
     const scrollerRef = useRef<HTMLDivElement>(null);
+    // eslint-disable-next-line react-hooks/incompatible-library -- the component is not memoised by the compiler, which is what the virtualiser requires
     const virtualizer = useVirtualizer({
         count: rows.length,
         getScrollElement: () => scrollerRef.current,
