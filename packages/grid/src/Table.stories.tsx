@@ -154,21 +154,19 @@ function fetchPage({pageIndex, pageSize}: PaginationState, sorting: SortingState
 function ServerSideExample(args: React.ComponentProps<typeof Table<Person>>) {
     const [pagination, setPagination] = useState<PaginationState>({pageIndex: 0, pageSize: 5})
     const [sorting, setSorting] = useState<SortingState>([])
-    const [page, setPage] = useState<{rows: Person[]; total: number}>({rows: [], total: people.length})
-    const [loading, setLoading] = useState(true)
+    const [page, setPage] = useState<{key: string; rows: Person[]; total: number}>({key: '', rows: [], total: people.length})
+    const key = JSON.stringify([pagination, sorting])
+    const loading = page.key !== key
 
     useEffect(() => {
         let stale = false
-        setLoading(true)
         fetchPage(pagination, sorting).then((result) => {
-            if (stale) return
-            setPage(result)
-            setLoading(false)
+            if (!stale) setPage({key, ...result})
         })
         return () => {
             stale = true
         }
-    }, [pagination, sorting])
+    }, [key, pagination, sorting])
 
     return (
         <Table
