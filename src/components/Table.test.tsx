@@ -1,0 +1,248 @@
+import {fireEvent, render, screen, within} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {FluentProvider, webLightTheme} from '@fluentui/react-components';
+import {axe} from 'vitest-axe';
+import {describe, expect, it, vi} from 'vitest';
+import {Table} from './Table';
+import type {GridColumnDef} from './gridFeatures';
+
+type Row = { name: string; age: number };
+
+const data: Row[] = [
+    {name: 'Bob', age: 30},
+    {name: 'Alice', age: 25},
+    {name: 'Carol', age: 35}
+];
+
+const columns: GridColumnDef<Row>[] = [
+    {accessorKey: 'name', header: 'Name'},
+    {accessorKey: 'age', header: 'Age'}
+];
+
+const renderTable = (props: Partial<Parameters<typeof Table<Row>>[0]> = {}) =>
+    render(
+        <FluentProvider theme={webLightTheme}>
+            <Table data={data} columns={columns} {...props}/>
+        </FluentProvider>
+    );
+
+const names = () => screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent);
+
+describe('Table', () => {
+    it('renders rows', () => {
+        renderTable();
+        expect(names()).toEqual(['Bob', 'Alice', 'Carol']);
+    });
+
+    describe('sortable headers', () => {
+        it('renders a real button inside the header', () => {
+            renderTable();
+            const header = screen.getByRole('columnheader', {name: /Name/});
+            expect(within(header).getByRole('button', {name: /Name/}).tagName).toBe('BUTTON');
+        });
+
+        it('sorts with Enter and Space from the keyboard', async () => {
+            const user = userEvent.setup();
+            renderTable();
+            const header = screen.getByRole('columnheader', {name: /Name/});
+            const button = within(header).getByRole('button');
+
+            await user.tab();
+            expect(button).toHaveFocus();
+            await user.keyboard('{Enter}');
+            expect(header).toHaveAttribute('aria-sort', 'ascending');
+            expect(names()).toEqual(['Alice', 'Bob', 'Carol']);
+
+            await user.keyboard(' ');
+            expect(header).toHaveAttribute('aria-sort', 'descending');
+            expect(names()).toEqual(['Carol', 'Bob', 'Alice']);
+        });
+
+        it('announces the sort state once', async () => {
+            const user = userEvent.setup();
+            renderTable();
+            const header = screen.getByRole('columnheader', {name: /Name/});
+            await user.click(within(header).getByRole('button'));
+            expect(header.textContent).toBe('Name');
+            expect(within(header).getByRole('button')).not.toHaveAttribute('aria-label');
+        });
+
+        it('has no axe violations in the header row', async () => {
+            renderTable();
+            const headerRow = screen.getAllByRole('row')[0];
+            expect(await axe(headerRow)).toHaveNoViolations();
+        });
+    });
+
+    describe('row keyboard activation', () => {
+        it('lets Enter and Space activate a button inside a row', async () => {
+            const user = userEvent.setup();
+            const onView = vi.fn();
+            const withButton: GridColumnDef<Row>[] = [
+                ...columns,
+                {id: 'actions', header: 'Actions', cell: () => <button onClick={onView}>View</button>}
+            ];
+            renderTable({columns: withButton, onRowClick: vi.fn()});
+
+            screen.getAllByRole('button', {name: 'View'})[0].focus();
+            await user.keyboard('{Enter}');
+            expect(onView).toHaveBeenCalledTimes(1);
+            await user.keyboard(' ');
+            expect(onView).toHaveBeenCalledTimes(2);
+        });
+
+        it('activates the row itself with Enter and Space', async () => {
+            const user = userEvent.setup();
+            const onRowClick = vi.fn();
+            renderTable({onRowClick});
+
+            await user.tab(); // sort button Name
+            await user.tab(); // sort button Age
+            await user.tab(); // first row
+            expect(screen.getAllByRole('row')[1]).toHaveFocus();
+            await user.keyboard('{Enter}');
+            await user.keyboard(' ');
+            expect(onRowClick).toHaveBeenCalledTimes(2);
+        });
+
+        it('only makes rows focusable when onRowClick is provided', () => {
+            const {unmount} = renderTable();
+            expect(screen.getAllByRole('row')[1]).not.toHaveAttribute('tabindex');
+            unmount();
+            renderTable({onRowClick: vi.fn()});
+            expect(screen.getAllByRole('row')[1]).toHaveAttribute('tabindex', '0');
+        });
+    });
+
+    describe('arrow key navigation', () => {
+        it('does not hijack ArrowDown in the page size select', () => {
+            renderTable({onRowClick: vi.fn()});
+            const select = screen.getByRole('combobox');
+            select.focus();
+            const notPrevented = fireEvent.keyDown(select, {key: 'ArrowDown'});
+            expect(notPrevented).toBe(true);
+            expect(select).toHaveFocus();
+        });
+
+        it('does not hijack ArrowUp/Down in the Go to page spin button', () => {
+            renderTable({onRowClick: vi.fn()});
+            const spin = screen.getByRole('spinbutton');
+            spin.focus();
+            expect(fireEvent.keyDown(spin, {key: 'ArrowDown'})).toBe(true);
+            expect(fireEvent.keyDown(spin, {key: 'ArrowUp'})).toBe(true);
+            expect(spin).toHaveFocus();
+        });
+
+        it('only navigates between rows of its own table', async () => {
+            const user = userEvent.setup();
+            render(
+                <FluentProvider theme={webLightTheme}>
+                    <div data-testid="a"><Table data={data} columns={columns} onRowClick={vi.fn()}/></div>
+                    <div data-testid="b"><Table data={data} columns={columns} onRowClick={vi.fn()}/></div>
+                </FluentProvider>
+            );
+            const aRows = within(screen.getByTestId('a')).getAllByRole('row').slice(1);
+            aRows[aRows.length - 1].focus();
+            await user.keyboard('{ArrowDown}');
+            expect(aRows[aRows.length - 1]).toHaveFocus();
+            await user.keyboard('{End}');
+            expect(aRows[aRows.length - 1]).toHaveFocus();
+            await user.keyboard('{Home}');
+            expect(aRows[0]).toHaveFocus();
+        });
+
+        it('does not throw on Home/End when there are no focusable rows', () => {
+            const errors: unknown[] = [];
+            const onError = (e: ErrorEvent) => {
+                errors.push(e.error);
+                e.preventDefault();
+            };
+            window.addEventListener('error', onError);
+            renderTable();
+            const button = screen.getAllByRole('button')[0];
+            fireEvent.keyDown(button, {key: 'Home'});
+            fireEvent.keyDown(button, {key: 'End'});
+            window.removeEventListener('error', onError);
+            expect(errors).toEqual([]);
+        });
+    });
+
+    describe('pagination', () => {
+        const many: Row[] = Array.from({length: 25}, (_, i) => ({name: `User ${String(i + 1).padStart(2, '0')}`, age: i}));
+        const nextButton = () => screen.getAllByRole('button').filter((b) => !b.hasAttribute('disabled')).at(-2)!;
+
+        it('keeps the Go to page spin button in sync with next/previous/first/last', async () => {
+            const user = userEvent.setup();
+            renderTable({data: many, pageCount: 5});
+            const spin = screen.getByRole('spinbutton');
+            expect(spin).toHaveValue('1');
+            await user.click(nextButton());
+            expect(spin).toHaveValue('2');
+            await user.click(screen.getAllByRole('button').filter((b) => !b.hasAttribute('disabled')).at(-1)!);
+            expect(spin).toHaveValue('5');
+        });
+
+        it('ignores an empty Go to page value instead of jumping to page 1', async () => {
+            const user = userEvent.setup();
+            renderTable({data: many, pageCount: 5});
+            await user.click(nextButton());
+            await user.click(nextButton());
+            const spin = screen.getByRole('spinbutton');
+            await user.clear(spin);
+            expect(screen.getByText(/Page/).parentElement).toHaveTextContent(/Pages*3 of 5/);
+        });
+
+        it('clamps an out of range Go to page value', async () => {
+            const user = userEvent.setup();
+            renderTable({data: many, pageCount: 5});
+            const spin = screen.getByRole('spinbutton');
+            await user.clear(spin);
+            await user.type(spin, '99{Tab}');
+            expect(screen.getByText(/Page/).parentElement).toHaveTextContent(/Pages*5 of 5/);
+        });
+
+        it('does not leave the user on an empty page when the data shrinks', async () => {
+            const user = userEvent.setup();
+            const ui = (d: Row[]) => (
+                <FluentProvider theme={webLightTheme}>
+                    <Table data={d} columns={columns} pageCount={5}/>
+                </FluentProvider>
+            );
+            const {rerender} = render(ui(many));
+            await user.click(nextButton());
+            await user.click(nextButton());
+            rerender(ui(many.slice(0, 3)));
+            expect(names()).toEqual(['User 01', 'User 02', 'User 03']);
+            expect(screen.getByRole('spinbutton')).toHaveValue('1');
+        });
+    });
+
+    describe('console and ARIA', () => {
+        it('does not log to the console by default', () => {
+            const spies = (['log', 'info', 'debug', 'warn'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+            renderTable();
+            spies.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+            spies.forEach((spy) => spy.mockRestore());
+        });
+
+        it('reports the real row and column counts', () => {
+            const {container} = renderTable({data: data.slice(0, 2)});
+            const table = container.querySelector('table')!;
+            // 2 data rows + 1 header row
+            expect(table).toHaveAttribute('aria-rowcount', '3');
+            expect(table).toHaveAttribute('aria-colcount', '2');
+        });
+
+        it('does not add roles that Fluent already renders', () => {
+            const {container} = renderTable();
+            const explicit = Array.from(container.querySelectorAll('table, thead, tbody, tr, th, td'))
+                .filter((el) => el.hasAttribute('role'));
+            expect(explicit).toEqual([]);
+        });
+
+        it('has no axe violations', async () => {
+            const {container} = renderTable();
+            expect(await axe(container)).toHaveNoViolations();
+        });
+    });
+});

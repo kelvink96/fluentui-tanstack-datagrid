@@ -37,77 +37,79 @@ const EditIcon = bundleIcon(EyeFilled, EyeRegular)
 const DeleteIcon = bundleIcon(DeleteFilled, DeleteRegular)
 const MenuIcon = bundleIcon(MoreHorizontalFilled, MoreHorizontalRegular)
 
+const columns: GridColumnDef<UserData>[] = [
+    {
+        id: 'name',
+        header: 'Name',
+        accessorFn: (row) => row.User.Title,
+        cell: ({row}) => {
+            return (
+                <UserAvatar
+                    name={row.original?.User?.Title ?? 'undefined'}
+                    email={row.original?.User?.EMail}
+                />
+            );
+        }
+    },
+    {
+        id: 'email',
+        header: 'Email',
+        accessorFn: (row) => row.User.EMail,
+        cell: ({row}) => {
+            return <Text className="text-lowercase">{row.original?.User?.EMail}</Text>;
+        }
+    },
+    {
+        accessorKey: 'Modified',
+        header: 'Modified',
+        cell: ({row}) => {
+            return <Text>{dateFormatter(row.original?.Modified ?? '')}</Text>;
+        }
+    },
+    {
+        id: 'actions',
+        header: 'Actions',
+        cell: ({row}) => {
+            return (
+                <Flex>
+                    <Button
+                        icon={<EditIcon color={tokens.colorPaletteBlueForeground2}/>}
+                        onClick={() => {
+                            alert(row.original.Id);
+                        }}
+                    >
+                        View
+                    </Button>
+                    <Button
+                        icon={<DeleteIcon color={tokens.colorPaletteRedForeground1}/>}
+                        onClick={() => {
+                            alert(row.original.Id);
+                        }}
+                    >
+                        Delete
+                    </Button>
+                    <Menu>
+                        <MenuTrigger disableButtonEnhancement>
+                            <Button icon={<MenuIcon/>}/>
+                        </MenuTrigger>
+
+                        <MenuPopover>
+                            <MenuList>
+                                <MenuItem>New </MenuItem>
+                                <MenuItem>New Window</MenuItem>
+                                <MenuItem disabled>Open File</MenuItem>
+                                <MenuItem>Open Folder</MenuItem>
+                            </MenuList>
+                        </MenuPopover>
+                    </Menu>
+                </Flex>
+            );
+        }
+    }
+];
+
 function App() {
     const [searchQuery, setSearchQuery] = useState('');
-
-    const columns: GridColumnDef<UserData>[] = [
-        {
-            id: 'user',
-            header: 'User',
-            cell: ({row}) => {
-                return (
-                    <UserAvatar
-                        name={row.original?.User?.Title ?? 'undefined'}
-                        email={row.original?.User?.EMail}
-                    />
-                );
-            }
-        },
-        {
-            id: 'email',
-            header: 'User',
-            cell: ({row}) => {
-                return <Text className="text-lowercase">{row.original?.User?.EMail}</Text>;
-            }
-        },
-        {
-            accessorKey: 'Modified',
-            header: 'Modified',
-            cell: ({row}) => {
-                return <Text>{dateFormatter(row.original?.Modified ?? '')}</Text>;
-            }
-        },
-        {
-            id: 'actions',
-            header: 'Actions',
-            cell: ({row}) => {
-                return (
-                    <Flex>
-                        <Button
-                            icon={<EditIcon color={tokens.colorPaletteBlueForeground2}/>}
-                            onClick={() => {
-                                alert(row.original.Id);
-                            }}
-                        >
-                            View
-                        </Button>
-                        <Button
-                            icon={<DeleteIcon color={tokens.colorPaletteRedForeground1}/>}
-                            onClick={() => {
-                                alert(row.original.Id);
-                            }}
-                        >
-                            Delete
-                        </Button>
-                        <Menu>
-                            <MenuTrigger disableButtonEnhancement>
-                                <Button icon={<MenuIcon/>}/>
-                            </MenuTrigger>
-
-                            <MenuPopover>
-                                <MenuList>
-                                    <MenuItem>New </MenuItem>
-                                    <MenuItem>New Window</MenuItem>
-                                    <MenuItem disabled>Open File</MenuItem>
-                                    <MenuItem>Open Folder</MenuItem>
-                                </MenuList>
-                            </MenuPopover>
-                        </Menu>
-                    </Flex>
-                );
-            }
-        }
-    ];
 
     // Filter data based on search query
     const filteredData = useMemo(() => {
