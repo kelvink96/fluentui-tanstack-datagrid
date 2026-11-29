@@ -26,7 +26,8 @@ const renderTable = (props: Partial<Parameters<typeof Table<Row>>[0]> = {}) =>
         </FluentProvider>
     );
 
-const names = () => screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent);
+const names = (cellIndex = 0) =>
+    screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[cellIndex].textContent);
 
 describe('Table', () => {
     it('renders rows', () => {
@@ -334,6 +335,107 @@ describe('Table', () => {
         it('has no axe violations', async () => {
             const {container} = renderTable();
             expect(await axe(container)).toHaveNoViolations();
+        });
+    });
+
+    describe('row selection', () => {
+        it('has no checkbox column unless selectable', () => {
+            renderTable();
+            expect(screen.queryAllByRole('checkbox')).toEqual([]);
+        });
+
+        it('selects a row with its checkbox and reports the selected data', async () => {
+            const user = userEvent.setup();
+            const onSelectionChange = vi.fn();
+            renderTable({selectable: true, onSelectionChange});
+
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+
+            const rows = screen.getAllByRole('row');
+            expect(rows[2]).toHaveAttribute('aria-selected', 'true');
+            expect(rows[1]).toHaveAttribute('aria-selected', 'false');
+            expect(onSelectionChange).toHaveBeenLastCalledWith([data[1]]);
+        });
+
+        it('selects every row on the page with select-all, showing a mixed state for partial selection', async () => {
+            const user = userEvent.setup();
+            const onSelectionChange = vi.fn();
+            renderTable({selectable: true, onSelectionChange});
+            const all = screen.getByRole('checkbox', {name: 'Select all rows'});
+
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+            expect(all).toBePartiallyChecked();
+
+            await user.click(all);
+            expect(all).toBeChecked();
+            expect(onSelectionChange).toHaveBeenLastCalledWith(data);
+
+            await user.click(all);
+            expect(all).not.toBeChecked();
+            expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+        });
+
+        it('does not trigger onRowClick when using the checkbox', async () => {
+            const user = userEvent.setup();
+            const onRowClick = vi.fn();
+            renderTable({selectable: true, onRowClick});
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+            await user.keyboard(' ');
+            expect(onRowClick).not.toHaveBeenCalled();
+        });
+
+        it('has no axe violations', async () => {
+            const {container} = renderTable({selectable: true});
+            expect(await axe(container)).toHaveNoViolations();
+        });
+
+        it('does not set aria-selected when not selectable', () => {
+            renderTable();
+            for (const row of screen.getAllByRole('row').slice(1)) {
+                expect(row).not.toHaveAttribute('aria-selected');
+            }
+        });
+
+        it('labels checkboxes by visible position and reports the right rows after sorting', async () => {
+            const user = userEvent.setup();
+            const onSelectionChange = vi.fn();
+            renderTable({selectable: true, onSelectionChange});
+
+            await user.click(within(screen.getByRole('columnheader', {name: /Name/})).getByRole('button'));
+            expect(names(1)).toEqual(['Alice', 'Bob', 'Carol']);
+
+            // Visible row 1 is Alice (data[1]).
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+            expect(onSelectionChange).toHaveBeenLastCalledWith([data[1]]);
+            expect(screen.getAllByRole('row')[1]).toHaveAttribute('aria-selected', 'true');
+        });
+
+        it('keeps the selection across pages', async () => {
+            const user = userEvent.setup();
+            const onSelectionChange = vi.fn();
+            renderTable({selectable: true, onSelectionChange, initialPageSize: 2});
+
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+            await user.click(screen.getByRole('button', {name: 'Next page'}));
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+            expect(onSelectionChange).toHaveBeenLastCalledWith([data[0], data[2]]);
+        });
+
+        it('clears the selection and reports it when the data set changes', async () => {
+            const user = userEvent.setup();
+            const onSelectionChange = vi.fn();
+            const ui = (rows: Row[]) => (
+                <FluentProvider theme={webLightTheme}>
+                    <Table data={rows} columns={columns} selectable onSelectionChange={onSelectionChange}/>
+                </FluentProvider>
+            );
+            const {rerender} = render(ui(data));
+            await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+
+            rerender(ui(data.slice(0, 2)));
+
+            expect(screen.getAllByRole('checkbox').every((c) => !(c as HTMLInputElement).checked)).toBe(true);
+            expect(onSelectionChange).toHaveBeenLastCalledWith([]);
         });
     });
 });

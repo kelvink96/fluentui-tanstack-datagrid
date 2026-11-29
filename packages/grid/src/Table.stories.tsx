@@ -111,6 +111,11 @@ export const ClickableRows: Story = {
     args: {onRowClick: fn()},
 }
 
+/** Adds a checkbox column. Select-all covers the current page, and `onSelectionChange` receives every selected row. See the Actions panel. */
+export const Selectable: Story = {
+    args: {selectable: true, onSelectionChange: fn(), initialPageSize: 5},
+}
+
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */
 export const DarkTheme: Story = {
     globals: {theme: 'dark'},

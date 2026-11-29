@@ -1,5 +1,6 @@
 import {
     Button,
+    Checkbox,
     makeStyles,
     Select,
     tokens,
@@ -16,15 +17,51 @@ import {
     Text
 } from '@fluentui/react-components';
 import {ArrowNextFilled, ArrowPreviousFilled, ChevronLeftFilled, ChevronRightFilled} from '@fluentui/react-icons';
-import {memo, ReactElement, useCallback, useMemo, useRef, useState} from "react";
+import {memo, ReactElement, useCallback, useEffect, useMemo, useRef, useState} from "react";
 
-import {flexRender, PaginationState, Row, RowData, useTable} from '@tanstack/react-table';
+import {flexRender, PaginationState, Row, RowData, RowSelectionState, Updater, useTable} from '@tanstack/react-table';
 import {Empty} from './Empty';
 import {Flex} from './Flex';
 import {gridFeatures, GridColumnDef, GridFeatures} from './gridFeatures';
 
 /** Narrowest a column may get before the table scrolls horizontally instead of squeezing cells. */
 const MIN_COLUMN_WIDTH_PX = 180;
+
+const SELECT_COLUMN_ID = 'select';
+const SELECT_COLUMN_WIDTH_PX = 48;
+const selectColumnStyle = {
+    width: `${SELECT_COLUMN_WIDTH_PX}px`,
+    minWidth: `${SELECT_COLUMN_WIDTH_PX}px`,
+    maxWidth: `${SELECT_COLUMN_WIDTH_PX}px`
+};
+
+/** Checkbox state for the select-all header: all rows on the page, some of them, or none. */
+const pageSelectionState = (table: {getIsAllPageRowsSelected(): boolean; getIsSomePageRowsSelected(): boolean}) => {
+    if (table.getIsAllPageRowsSelected()) return true;
+    return table.getIsSomePageRowsSelected() ? 'mixed' : false;
+};
+
+const selectionColumn = <TData extends RowData>(): GridColumnDef<TData> => ({
+    id: SELECT_COLUMN_ID,
+    header: ({table}) => (
+        <Checkbox
+            aria-label="Select all rows"
+            checked={pageSelectionState(table)}
+            onChange={table.getToggleAllPageRowsSelectedHandler()}
+        />
+    ),
+    enableSorting: false,
+    cell: ({row, table}) => (
+        // Keeps a checkbox click from also counting as a row click.
+        <span onClick={(e) => e.stopPropagation()}>
+            <Checkbox
+                aria-label={`Select row ${table.getRowModel().rows.indexOf(row) + 1}`}
+                checked={row.getIsSelected()}
+                onChange={row.getToggleSelectedHandler()}
+            />
+        </span>
+    )
+});
 
 const useStyles = makeStyles({
     focusVisible: {
@@ -85,15 +122,25 @@ export type TableProps<TData extends RowData> = Omit<FluentTableProps, 'children
     loading?: boolean;
     /** Called when a row is clicked, or activated with Enter/Space. Rows are only focusable when set. */
     onRowClick?: (row: Row<GridFeatures, TData>) => void;
+    /** Adds a checkbox column for selecting rows. Defaults to `false`. */
+    selectable?: boolean;
+    /**
+     * Called with the data of all selected rows whenever the selection changes, including rows on other pages.
+     * The select-all checkbox only covers the current page. The selection is cleared (and this called with `[]`)
+     * when the number of rows changes. Only used with `selectable`.
+     */
+    onSelectionChange?: (rows: TData[]) => void;
 };
 
 type TableRowProps<TData extends RowData> = {
     row: Row<GridFeatures, TData>;
     onClick?: (row: Row<GridFeatures, TData>) => void;
     index: number;
+    /** `undefined` when rows are not selectable. Passed down so the memoized row re-renders when it changes. */
+    selected?: boolean;
 };
 
-const TableDataRow = <TData extends RowData>({row, onClick, index}: TableRowProps<TData>): ReactElement => {
+const TableDataRow = <TData extends RowData>({row, onClick, index, selected}: TableRowProps<TData>): ReactElement => {
     const styles = useStyles();
     const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
         // Ignore keys pressed on controls inside the row (buttons, menus, ...).
@@ -111,12 +158,14 @@ const TableDataRow = <TData extends RowData>({row, onClick, index}: TableRowProp
             onKeyDown={onClick ? handleKeyDown : undefined}
             tabIndex={onClick ? 0 : undefined}
             aria-rowindex={index + 1}
+            aria-selected={selected}
             className={onClick ? styles.focusVisible : undefined}
         >
             {row.getAllCells().map((cell, cellIndex) => (
                 <TableCell
                     key={cell.id}
                     aria-colindex={cellIndex + 1}
+                    style={cell.column.id === SELECT_COLUMN_ID ? selectColumnStyle : undefined}
                 >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </TableCell>
@@ -140,6 +189,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         initialPageSize,
         loading,
         onRowClick,
+        selectable = false,
+        onSelectionChange,
         ...others
     } = props;
     const [{pageIndex, pageSize}, setPagination] = useState<PaginationState>({
@@ -147,13 +198,30 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         pageSize: initialPageSize ?? 10
     });
 
+    const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+
     // Go back to the first page when the data set changes (e.g. after searching),
     // otherwise the user can be left on a page that no longer exists.
     const [prevDataLength, setPrevDataLength] = useState(data.length);
     if (prevDataLength !== data.length) {
         setPrevDataLength(data.length);
         setPagination((p) => ({...p, pageIndex: 0}));
+        // Row ids are positions in `data`, so a selection no longer points at the same rows.
+        setRowSelection({});
     }
+
+    const onSelectionChangeRef = useRef(onSelectionChange);
+    useEffect(() => {
+        onSelectionChangeRef.current = onSelectionChange;
+    });
+    const isFirstRender = useRef(true);
+    useEffect(() => {
+        if (isFirstRender.current) {
+            isFirstRender.current = false;
+            return;
+        }
+        onSelectionChangeRef.current?.([]);
+    }, [data.length]);
 
     const pagination = useMemo(
         () => ({
@@ -161,6 +229,19 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             pageSize
         }),
         [pageIndex, pageSize]
+    );
+
+    const handleRowSelectionChange = (updater: Updater<RowSelectionState>) => {
+        const next = typeof updater === 'function' ? updater(rowSelection) : updater;
+        setRowSelection(next);
+        onSelectionChange?.(
+            table.getCoreRowModel().rows.filter((row) => next[row.id]).map((row) => row.original)
+        );
+    };
+
+    const allColumns = useMemo<GridColumnDef<TData>[]>(
+        () => selectable ? [selectionColumn<TData>(), ...columns] : columns,
+        [selectable, columns]
     );
 
     const regionRef = useRef<HTMLDivElement>(null);
@@ -196,11 +277,13 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const table = useTable({
         features: gridFeatures,
         data,
-        columns,
+        columns: allColumns,
         onPaginationChange: setPagination,
+        onRowSelectionChange: handleRowSelectionChange,
         //no need to pass pageCount or rowCount with client-side pagination as it is calculated automatically
         state: {
-            pagination
+            pagination,
+            rowSelection
         }
         // autoResetPageIndex: false, // turn off page index reset when sorting or filtering
     });
@@ -210,6 +293,9 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const rows = table.getRowModel().rows;
 
     const styles = useStyles();
+
+    const dataColumnCount = table.getAllLeafColumns().length - (selectable ? 1 : 0);
+    const minTableWidth = dataColumnCount * MIN_COLUMN_WIDTH_PX + (selectable ? SELECT_COLUMN_WIDTH_PX : 0);
 
     if (data.length === 0 && !loading) {
         return <Empty aria-label="No data available"/>;
@@ -226,7 +312,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                 <div className={styles.scroller}>
                 <FluentTable
                     {...others}
-                    style={{minWidth: `${table.getAllLeafColumns().length * MIN_COLUMN_WIDTH_PX}px`, ...others.style}}
+                    style={{minWidth: `${minTableWidth}px`, ...others.style}}
                     aria-rowcount={table.getRowCount() + headerGroups.length}
                     aria-colcount={table.getAllLeafColumns().length}
                     aria-busy={loading}
@@ -239,6 +325,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                         <TableHeaderCell
                                             key={header.id}
                                             colSpan={header.colSpan}
+                                            style={header.column.id === SELECT_COLUMN_ID ? selectColumnStyle : undefined}
                                             className={header.column.getCanSort() ? 'table-header-button' : ''}
                                             aria-sort={header.column.getIsSorted() ?
                                                 header.column.getIsSorted() === 'asc' ? 'ascending' : 'descending'
@@ -272,6 +359,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                     row={row}
                                     index={index}
                                     onClick={onRowClick}
+                                    selected={selectable ? row.getIsSelected() : undefined}
                                 />
                             )
                         )}
