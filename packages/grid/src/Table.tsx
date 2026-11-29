@@ -23,6 +23,9 @@ import {Empty} from './Empty';
 import {Flex} from './Flex';
 import {gridFeatures, GridColumnDef, GridFeatures} from './gridFeatures';
 
+/** Narrowest a column may get before the table scrolls horizontally instead of squeezing cells. */
+const MIN_COLUMN_WIDTH_PX = 180;
+
 const useStyles = makeStyles({
     focusVisible: {
         '&:focus-visible': {
@@ -32,6 +35,28 @@ const useStyles = makeStyles({
     },
     body: {
         position: 'relative'
+    },
+    scroller: {
+        overflowX: 'auto'
+    },
+    bar: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        columnGap: '16px',
+        rowGap: '8px'
+    },
+    group: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        columnGap: '8px',
+        rowGap: '4px'
+    },
+    pageInput: {
+        width: '96px',
+        flexShrink: 0
     },
     loadingOverlay: {
         position: 'absolute',
@@ -198,8 +223,10 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             onKeyDown={handleTableKeyDown}
         >
             <div className={styles.body}>
+                <div className={styles.scroller}>
                 <FluentTable
                     {...others}
+                    style={{minWidth: `${table.getAllLeafColumns().length * MIN_COLUMN_WIDTH_PX}px`, ...others.style}}
                     aria-rowcount={table.getRowCount() + headerGroups.length}
                     aria-colcount={table.getAllLeafColumns().length}
                     aria-busy={loading}
@@ -250,6 +277,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                         )}
                     </TableBody>
                 </FluentTable>
+                </div>
                 {loading && (
                     <div className={styles.loadingOverlay}>
                         <Spinner label="Loading table data"/>
@@ -266,7 +294,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                         role="navigation"
                         aria-label="Pagination"
                     >
-                        <Flex justify="space-between">
+                        <div className={styles.bar}>
                             {showPageCount && (
                                 <Tag>
                                     Showing {table.getRowModel().rows.length.toLocaleString()} of{' '}
@@ -274,7 +302,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                 </Tag>
                             )}
                             {showPageSelector && (
-                                <Flex>
+                                <div className={styles.group}>
                                     <Flex>
                                         <div>Page</div>
                                         <Text weight="semibold">
@@ -282,8 +310,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                             {table.getPageCount().toLocaleString()}
                                         </Text>
                                     </Flex>
-                                    <Flex>
-                                        | Go to page:
+                                    <Flex wrap="nowrap">
+                                        Go to page:
                                         <SpinButton
                                             aria-label="Go to page"
                                             min={1}
@@ -297,12 +325,12 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                                 const lastPage = Math.max(table.getPageCount(), 1);
                                                 table.setPageIndex(Math.min(Math.max(Math.trunc(requested), 1), lastPage) - 1);
                                             }}
-                                            style={{width: "25%"}}
+                                            className={styles.pageInput}
                                         />
                                     </Flex>
-                                </Flex>
+                                </div>
                             )}
-                            <Flex>
+                            <div className={styles.group}>
                                 {showPageLength && (
                                     <Flex>
                                         <Select
@@ -352,8 +380,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                         />
                                     </Flex>
                                 )}
-                            </Flex>
-                        </Flex>
+                            </div>
+                        </div>
                     </nav>
                 </div>
             )}

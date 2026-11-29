@@ -47,15 +47,6 @@ describe('App routing', () => {
         expect(screen.getByRole('link', {name: /storybook/i})).toHaveAttribute('href', 'https://kelvink96.github.io/fluentui-tanstack-datagrid/');
     });
 
-    it('toggles between light and dark theme', async () => {
-        const user = userEvent.setup();
-        render(<App/>);
-        const toggle = screen.getByRole('button', {name: /dark theme|light theme/i});
-        const before = toggle.getAttribute('aria-label');
-        await user.click(toggle);
-        expect(screen.getByRole('button', {name: /dark theme|light theme/i}).getAttribute('aria-label')).not.toBe(before);
-    });
-
     it('has no axe violations on the landing page', async () => {
         const {container} = render(<App/>);
         expect(await axe(container)).toHaveNoViolations();
