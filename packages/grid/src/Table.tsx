@@ -454,6 +454,11 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         const coreRows = table.getCoreRowModel().rows;
         if (!serverSide) return coreRows.filter((row) => selection[row.id]).map((row) => [row.id, row.original]);
         coreRows.forEach((row) => knownRows.current.set(row.id, row.original));
+        // Rows that are neither on this page nor selected can never be reported, so do not keep them.
+        const onPage = new Set(coreRows.map((row) => row.id));
+        knownRows.current.forEach((_row, id) => {
+            if (!onPage.has(id) && !selection[id]) knownRows.current.delete(id);
+        });
         return Object.keys(selection)
             .filter((id) => selection[id] && knownRows.current.has(id))
             .map((id) => [id, knownRows.current.get(id) as TData]);
