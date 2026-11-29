@@ -1,4 +1,4 @@
-import {act, fireEvent, render, screen, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {FluentProvider, webLightTheme} from '@fluentui/react-components';
 import {axe} from 'vitest-axe';
@@ -871,9 +871,17 @@ describe('Table', () => {
         beforeEach(() => {
             vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEWPORT_PX);
             vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+            // The virtualiser clamps scroll offsets to scrollHeight - clientHeight.
+            vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue((TOTAL + 1) * ROW_PX);
+            // jsdom does not scroll: do what a browser does when asked to, set the offset and fire a scroll event.
+            HTMLElement.prototype.scrollTo = function scrollTo(this: HTMLElement, options?: ScrollToOptions | number) {
+                this.scrollTop = typeof options === 'object' ? options.top ?? 0 : 0;
+                this.dispatchEvent(new Event('scroll'));
+            };
         });
         afterEach(() => {
             vi.restoreAllMocks();
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
         });
 
         const renderVirtual = (props: Partial<Parameters<typeof Table<Row>>[0]> = {}) =>
@@ -929,6 +937,67 @@ describe('Table', () => {
             expect(screen.getByRole('navigation', {name: 'Pagination'})).toBeInTheDocument();
             expect(bodyRows().length).toBeLessThan(40);
             expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', '5001');
+        });
+
+        describe('keyboard navigation', () => {
+            const focusedIndex = () => Number(document.activeElement?.getAttribute('aria-rowindex'));
+
+            it('End and Home reach rows that are not rendered', async () => {
+                const user = userEvent.setup();
+                renderVirtual({onRowClick: vi.fn()});
+                bodyRows()[0].focus();
+
+                await user.keyboard('{End}');
+                await waitFor(() => expect(focusedIndex()).toBe(TOTAL));
+                expect(document.activeElement).toHaveTextContent(`Person ${TOTAL}`);
+
+                await user.keyboard('{Home}');
+                await waitFor(() => expect(focusedIndex()).toBe(1));
+            });
+
+            it('ArrowDown and ArrowUp move past the rendered window', async () => {
+                const user = userEvent.setup();
+                renderVirtual({onRowClick: vi.fn()});
+                bodyRows()[0].focus();
+
+                // Far more presses than rows rendered, so the window has to follow focus.
+                for (let i = 0; i < 40; i++) {
+                    await user.keyboard('{ArrowDown}');
+                    await waitFor(() => expect(focusedIndex()).toBe(i + 2));
+                }
+
+                await user.keyboard('{ArrowUp}');
+                await waitFor(() => expect(focusedIndex()).toBe(40));
+            });
+        });
+
+        describe('selection', () => {
+            it('keeps rows selected when they scroll out of the rendered window', async () => {
+                const user = userEvent.setup();
+                const onSelectionChange = vi.fn();
+                renderVirtual({selectable: true, getRowId: (r) => r.name, onSelectionChange});
+
+                await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+                scrollTo(10000 * ROW_PX);
+                expect(screen.queryByText('Person 2')).not.toBeInTheDocument();
+                const row = bodyRows()[3];
+                await user.click(within(row).getByRole('checkbox'));
+
+                const selected = onSelectionChange.mock.lastCall![0] as Row[];
+                expect(selected.map((r) => r.name)).toEqual(['Person 2', within(row).getAllByRole('cell')[1].textContent]);
+
+                scrollTo(0);
+                expect(bodyRows()[1]).toHaveAttribute('aria-selected', 'true');
+            });
+
+            it('selects every row, rendered or not, with the header checkbox', async () => {
+                const user = userEvent.setup();
+                const onSelectionChange = vi.fn();
+                renderVirtual({selectable: true, onSelectionChange});
+
+                await user.click(screen.getByRole('checkbox', {name: 'Select all rows'}));
+                expect(onSelectionChange.mock.lastCall![0]).toHaveLength(TOTAL);
+            });
         });
 
         it('leaves tables without virtualize unchanged', () => {

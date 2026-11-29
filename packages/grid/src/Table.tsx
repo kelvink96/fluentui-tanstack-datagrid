@@ -25,7 +25,7 @@ import {
 } from '@fluentui/react-components';
 import {ArrowNextFilled, TableSettingsRegular, ArrowPreviousFilled, ChevronLeftFilled, ChevronRightFilled} from '@fluentui/react-icons';
 import {useVirtualizer} from '@tanstack/react-virtual';
-import {memo, ReactElement, useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {memo, ReactElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 
 import {Cell, ColumnSizingState, flexRender, Header, PaginationState, Row, RowData, RowSelectionState, SortingState, Table as TanStackTable, Updater, useTable} from '@tanstack/react-table';
 import {Empty} from './Empty';
@@ -473,34 +473,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     );
 
     const regionRef = useRef<HTMLDivElement>(null);
-
-    const handleTableKeyDown = useCallback((e: React.KeyboardEvent) => {
-        // Only react to keys pressed on one of this table's own rows, never on
-        // controls such as the page size select or the "Go to page" spin button.
-        const rows = Array.from(regionRef.current?.querySelectorAll<HTMLElement>('tbody tr[tabindex="0"]') ?? []);
-        const currentIndex = rows.indexOf(e.target as HTMLElement);
-        if (currentIndex === -1) return;
-
-        let next: HTMLElement | undefined;
-        switch (e.key) {
-            case 'ArrowDown':
-                next = rows[Math.min(currentIndex + 1, rows.length - 1)];
-                break;
-            case 'ArrowUp':
-                next = rows[Math.max(currentIndex - 1, 0)];
-                break;
-            case 'Home':
-                next = rows[0];
-                break;
-            case 'End':
-                next = rows[rows.length - 1];
-                break;
-            default:
-                return;
-        }
-        e.preventDefault();
-        next?.focus();
-    }, []);
+    // Row (index in the full list) to focus once it has been scrolled into the rendered window.
+    const pendingFocusIndex = useRef<number | null>(null);
 
     const table = useTable({
         features: gridFeatures,
@@ -555,6 +529,54 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const spaceBelow = virtualizer.getTotalSize() - (virtualItems[virtualItems.length - 1]?.end ?? 0);
 
     const showPager = serverSide || !virtualize;
+
+    // With virtualisation the rows in the DOM are only a window onto the list, so Up/Down/Home/End work on
+    // positions in the full list and scroll the target into the window before it is focused.
+    const handleTableKeyDown = (e: React.KeyboardEvent) => {
+        // Only react to keys pressed on one of this table's own rows, never on
+        // controls such as the page size select or the "Go to page" spin button.
+        const domRows = Array.from(regionRef.current?.querySelectorAll<HTMLElement>('tbody tr[tabindex="0"]') ?? []);
+        const domIndex = domRows.indexOf(e.target as HTMLElement);
+        if (domIndex === -1) return;
+
+        const last = virtualize ? rows.length - 1 : domRows.length - 1;
+        const current = virtualize ? Number((e.target as HTMLElement).getAttribute('aria-rowindex')) - 1 : domIndex;
+        let target: number;
+        switch (e.key) {
+            case 'ArrowDown':
+                target = Math.min(current + 1, last);
+                break;
+            case 'ArrowUp':
+                target = Math.max(current - 1, 0);
+                break;
+            case 'Home':
+                target = 0;
+                break;
+            case 'End':
+                target = last;
+                break;
+            default:
+                return;
+        }
+        e.preventDefault();
+        if (!virtualize) {
+            domRows[target]?.focus();
+            return;
+        }
+        pendingFocusIndex.current = target;
+        virtualizer.scrollToIndex(target);
+        focusPendingRow();
+    };
+
+    const focusPendingRow = () => {
+        if (pendingFocusIndex.current === null) return;
+        const row = regionRef.current?.querySelector<HTMLElement>(`tbody tr[aria-rowindex="${pendingFocusIndex.current + 1}"]`);
+        if (!row) return;
+        pendingFocusIndex.current = null;
+        row.focus();
+    };
+    // Focus the row once the scroll has rendered it.
+    useLayoutEffect(focusPendingRow);
     const visibleColumnCount = table.getVisibleLeafColumns().length;
     const hideableColumns = table.getAllLeafColumns().filter((column) => column.getCanHide());
     const columnSizing = table.state.columnSizing;
