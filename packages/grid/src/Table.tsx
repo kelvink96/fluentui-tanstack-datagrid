@@ -23,6 +23,9 @@ import {Empty} from './Empty';
 import {Flex} from './Flex';
 import {gridFeatures, GridColumnDef, GridFeatures} from './gridFeatures';
 
+/** Narrowest a column may get before the table scrolls horizontally instead of squeezing cells. */
+const MIN_COLUMN_WIDTH_PX = 180;
+
 const useStyles = makeStyles({
     focusVisible: {
         '&:focus-visible': {
@@ -223,6 +226,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                 <div className={styles.scroller}>
                 <FluentTable
                     {...others}
+                    style={{minWidth: `${table.getAllLeafColumns().length * MIN_COLUMN_WIDTH_PX}px`, ...others.style}}
                     aria-rowcount={table.getRowCount() + headerGroups.length}
                     aria-colcount={table.getAllLeafColumns().length}
                     aria-busy={loading}

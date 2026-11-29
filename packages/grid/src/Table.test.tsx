@@ -299,6 +299,13 @@ describe('Table', () => {
             const scroller = screen.getByRole('table').parentElement as HTMLElement;
             expect(getComputedStyle(scroller).overflowX).toBe('auto');
         });
+
+        it('reserves a minimum width per column so narrow screens scroll instead of squeezing cells', () => {
+            renderTable();
+            const table = screen.getByRole('table');
+            const columns = Number(table.getAttribute('aria-colcount'));
+            expect(table.style.minWidth).toBe(`${columns * 180}px`);
+        });
     });
 
     describe('console and ARIA', () => {
