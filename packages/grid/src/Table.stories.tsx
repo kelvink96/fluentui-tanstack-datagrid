@@ -6,7 +6,7 @@ import {Badge, SearchBox, Text} from '@fluentui/react-components'
 
 import {Table} from './Table'
 import type {GridColumnDef} from './gridFeatures'
-import {columns, type Person, people} from './storyData'
+import {columns, makePeople, type Person, people} from './storyData'
 
 const meta = {
     title: 'Grid/Table',
@@ -188,6 +188,17 @@ function ServerSideExample(args: React.ComponentProps<typeof Table<Person>>) {
 /** The consumer owns paging and sorting: `data` is one page, `rowCount` the server total, and changes come back through callbacks. Selection follows row ids across pages; the overlay shows while a page loads. */
 export const ServerSide: Story = {
     render: (args) => <ServerSideExample {...args}/>,
+}
+
+const manyPeople = makePeople(50_000)
+
+/**
+ * `virtualize` renders only the rows in view, so 50,000 rows scroll smoothly. It replaces client-side pagination (there is no pager) and
+ * keeps a sticky header, sorting, column filters, selection and Up/Down/Home/End navigation (rows are focusable with `onRowClick`).
+ * Every row must be `rowHeight` tall.
+ */
+export const Virtualised: Story = {
+    args: {data: manyPeople, virtualize: true, virtualHeight: 480, rowHeight: 44, selectable: true, onRowClick: fn(), getRowId: (row) => String(row.id)},
 }
 
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */

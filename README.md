@@ -12,6 +12,7 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 - Per-column text filters: opt a column in with `enableColumnFilter: true`. Filtering is a case-insensitive "contains" match, returns to the first page and updates the row counts; when nothing matches the table shows "No matching rows."
 - Optional "Showing x of y rows" summary.
 - Optional server-side mode (`rowCount`): you fetch each page and sort order, the grid reports page and sort changes. Selection persists across pages by row id.
+- Optional virtualisation (`virtualize`): only the rows in view are rendered, so tens of thousands of rows stay fast.
 - Optional row activation through `onRowClick` (mouse, Enter or Space), with arrow-key navigation between rows.
 - Loading state (`loading`) and an empty state when `data` is empty.
 - Returns to the first page when the number of rows changes (for example after you filter the data).
@@ -21,7 +22,7 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 
 - No global search and no non-text filters (numbers, dates, selects). The demo's search filters the array itself and passes the result as `data`.
 - Server-side filtering: column filters (and your own search) work on the rows in `data`, so with server-side mode they only narrow the current page.
-- No column reordering, pinning or virtualization.
+- No column reordering or pinning.
 - No responsive layout work beyond what Fluent UI provides.
 - No theming of its own. It inherits whatever `FluentProvider` theme you wrap it in; the demo uses `webLightTheme`.
 - Not published to npm yet, and no hosted demo yet (Storybook is available, see below).
@@ -59,7 +60,7 @@ The published Storybook is at https://kelvink96.github.io/fluentui-tanstack-data
 
 ## Using the component
 
-The package is not on npm yet, so consume it from a clone of this repository as a workspace dependency (`"fluentui-tanstack-datagrid": "workspace:*"`). Peer dependencies: `@fluentui/react-components`, `@fluentui/react-icons`, `@tanstack/react-table` (v9) and `react` (v19).
+The package is not on npm yet, so consume it from a clone of this repository as a workspace dependency (`"fluentui-tanstack-datagrid": "workspace:*"`). Peer dependencies: `@fluentui/react-components`, `@fluentui/react-icons`, `@tanstack/react-table` (v9), `@tanstack/react-virtual` and `react` (v19).
 
 ```tsx
 import {FluentProvider, webLightTheme} from '@fluentui/react-components';
@@ -127,6 +128,26 @@ Use `GridColumnDef<TData>` for column definitions rather than TanStack's `Column
 | `onPaginationChange` | `(pagination) => void` | none | Called with the new page and page size. |
 | `sorting` | `{id: string; desc: boolean}[]` | internal | Controlled sorting. |
 | `onSortingChange` | `(sorting) => void` | none | Called with the new sorting when a sortable header is clicked. |
+| `virtualize` | `boolean` | `false` | Renders only the rows in view inside a scrolling box with a sticky header (see below). Replaces client-side pagination. |
+| `virtualHeight` | `number` | `480` | Height in pixels of the scrolling box. Only used with `virtualize`. |
+| `rowHeight` | `number` | `44` | Height in pixels of every row. Only used with `virtualize`. |
+
+### Virtualisation
+
+Set `virtualize` to render only the rows in view (plus a few either side) with [TanStack Virtual](https://tanstack.com/virtual), so a data set of tens of thousands of rows stays fast. It is opt-in; without it nothing changes.
+
+**Relationship to pagination: virtualisation replaces client-side pagination.** With `virtualize` there is no pager and no page size; every row, after sorting and filtering, is reached by scrolling. We chose this over virtualising within a page because a page of 10 to 50 rows has nothing to gain from virtualisation, and a pager on top of a scroller gives two competing ways to move through the same rows. Server-side mode is the exception: with `rowCount` the server still owns the paging, so the pager stays and the current page is virtualised (useful for pages of hundreds or thousands of rows). `initialPageSize`, `pagination` and the `show...` pager props are ignored when the pager is hidden.
+
+```tsx
+<Table data={rows} columns={columns} virtualize virtualHeight={480} rowHeight={44} selectable getRowId={(r) => r.id}/>
+```
+
+- Rows are assumed to be `rowHeight` tall (the default matches Fluent's medium row). Cells that wrap onto more lines or custom cells that are taller will make the scroll position drift, so set `rowHeight` to match.
+- The header stays visible while the body scrolls. The scrolling box is `virtualHeight` tall at most.
+- `aria-rowcount` is the size of the whole data set and each rendered row's `aria-rowindex` is its position in it, so assistive technology knows rows exist beyond those in the DOM.
+- With `onRowClick`, Up, Down, Home and End move through the whole list: the table scrolls to the target row, renders it and focuses it.
+- Selection works on the whole data set. Selected rows stay selected when they scroll out of view, and the select-all checkbox selects every row. Pass `getRowId` as usual.
+- Browser find (Ctrl+F) only sees the rows currently rendered.
 
 ### Server-side mode
 
