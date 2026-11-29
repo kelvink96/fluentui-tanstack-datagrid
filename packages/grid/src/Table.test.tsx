@@ -287,6 +287,20 @@ describe('Table', () => {
         });
     });
 
+    describe('narrow screens', () => {
+        it('does not squeeze the go to page input to a percentage of the bar', () => {
+            const {container} = renderTable();
+            expect(screen.getByRole('spinbutton', {name: 'Go to page'})).toBeInTheDocument();
+            expect(container.querySelector('[style*="25%"]')).toBeNull();
+        });
+
+        it('lets the table scroll horizontally instead of overflowing the page', () => {
+            renderTable();
+            const scroller = screen.getByRole('table').parentElement as HTMLElement;
+            expect(getComputedStyle(scroller).overflowX).toBe('auto');
+        });
+    });
+
     describe('console and ARIA', () => {
         it('does not log to the console by default', () => {
             const spies = (['log', 'info', 'debug', 'warn'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
