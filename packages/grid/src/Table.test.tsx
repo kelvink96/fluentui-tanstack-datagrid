@@ -721,6 +721,16 @@ describe('Table', () => {
             expect(screen.queryByText('No matching rows.')).toBeNull();
         });
 
+        it('does not claim "No matching rows." while loading with no data', () => {
+            renderTable({columns: filterColumns, data: [], loading: true});
+            expect(screen.queryByText('No matching rows.')).toBeNull();
+        });
+
+        it('does not claim "No matching rows." when no filter is active', () => {
+            renderTable({columns: filterColumns, data: [], rowCount: 50, pagination: {pageIndex: 1, pageSize: 10}});
+            expect(screen.queryByText('No matching rows.')).toBeNull();
+        });
+
         it('does not sort when the filter is used', async () => {
             const user = userEvent.setup();
             renderTable({columns: filterColumns});

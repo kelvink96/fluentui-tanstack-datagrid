@@ -716,7 +716,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                             );
                         })}
                         {virtualize && spaceBelow > 0 && <SpacerRow height={spaceBelow} colSpan={visibleColumnCount}/>}
-                        {rows.length === 0 && (
+                        {rows.length === 0 && !loading && table.state.columnFilters.length > 0 && (
                             <TableRow>
                                 <TableCell colSpan={visibleColumnCount} className={styles.noMatches}>
                                     <Text>No matching rows.</Text>
