@@ -1,0 +1,117 @@
+import {useMemo, useState} from 'react'
+import type {Meta, StoryObj} from '@storybook/react-vite'
+import {fn} from 'storybook/test'
+import {Badge, SearchBox, Text} from '@fluentui/react-components'
+
+import {Table} from './Table'
+import type {GridColumnDef} from './gridFeatures'
+import {columns, type Person, people} from './storyData'
+
+const meta = {
+    title: 'Grid/Table',
+    component: Table<Person>,
+    args: {
+        data: people,
+        columns,
+    },
+    argTypes: {
+        columns: {control: false},
+        data: {control: false},
+    },
+} satisfies Meta<typeof Table<Person>>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Default: Story = {}
+
+/** Click a column header to sort ascending, descending, then back to unsorted. Headers expose `aria-sort`. */
+export const Sorting: Story = {
+    args: {showPagination: false, data: people.slice(0, 8)},
+}
+
+function SearchExample(args: React.ComponentProps<typeof Table<Person>>) {
+    const [query, setQuery] = useState('')
+    const filtered = useMemo(() => {
+        const term = query.toLowerCase()
+        return people.filter((p) => p.name.toLowerCase().includes(term) || p.email.toLowerCase().includes(term))
+    }, [query])
+    return (
+        <div style={{display: 'flex', flexDirection: 'column', gap: 12}}>
+            <SearchBox
+                aria-label="Search people"
+                placeholder="Search people..."
+                value={query}
+                onChange={(_e, d) => setQuery(d.value)}
+            />
+            <Table {...args} data={filtered} showPageCount/>
+        </div>
+    )
+}
+
+/** A controlled search input filtering `data`, as the demo app does. The grid returns to page 1 when the data changes. */
+export const Search: Story = {
+    render: (args) => <SearchExample {...args}/>,
+}
+
+/** The rows-per-page select offers 5, 10, 20 and 50. `initialPageSize` only sets the first render. */
+export const SmallPageSize: Story = {
+    args: {initialPageSize: 5, showPageCount: true},
+}
+
+export const NoPageLength: Story = {
+    name: 'Pagination without page length select',
+    args: {showPageLength: false, initialPageSize: 5},
+}
+
+export const NoPageSelector: Story = {
+    name: 'Pagination without page selector',
+    args: {showPageSelector: false, initialPageSize: 5},
+}
+
+export const NoPagination: Story = {
+    name: 'Without pagination',
+    args: {showPagination: false, data: people.slice(0, 5)},
+}
+
+export const Empty: Story = {
+    args: {data: []},
+}
+
+/** A spinner overlays the table. The current page, sorting and page size are kept. */
+export const Loading: Story = {
+    args: {loading: true},
+}
+
+const customColumns: GridColumnDef<Person>[] = [
+    {
+        accessorKey: 'name',
+        header: 'Name',
+        cell: ({row}) => <Text weight="semibold">{row.original.name}</Text>,
+    },
+    {
+        accessorKey: 'role',
+        header: 'Role',
+        cell: ({row}) => <Badge appearance="tint" color="brand">{row.original.role}</Badge>,
+    },
+    {
+        accessorKey: 'modified',
+        header: 'Modified',
+        cell: ({row}) => new Intl.DateTimeFormat('en-GB', {dateStyle: 'medium', timeZone: 'UTC'}).format(new Date(row.original.modified)),
+    },
+]
+
+/** Cells are rendered with the column's `cell` function, so any React content works. */
+export const CustomCells: Story = {
+    args: {columns: customColumns},
+}
+
+/** Rows become focusable and activate on click, Enter or Space. See the Actions panel. */
+export const ClickableRows: Story = {
+    args: {onRowClick: fn()},
+}
+
+/** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */
+export const DarkTheme: Story = {
+    globals: {theme: 'dark'},
+}
