@@ -1,4 +1,3 @@
-import {ColumnDef} from "@tanstack/react-table";
 import {
     Button,
     Card,
@@ -25,7 +24,7 @@ import {
     MoreHorizontalRegular
 } from "@fluentui/react-icons";
 
-import {Flex, Table, UserAvatar} from './components';
+import {Flex, GridColumnDef, Table, UserAvatar} from './components';
 
 import {dateFormatter} from "./utils";
 
@@ -41,9 +40,9 @@ const MenuIcon = bundleIcon(MoreHorizontalFilled, MoreHorizontalRegular)
 function App() {
     const [searchQuery, setSearchQuery] = useState('');
 
-    const columns: ColumnDef<UserData>[] = [
+    const columns: GridColumnDef<UserData>[] = [
         {
-            accessorKey: '',
+            id: 'user',
             header: 'User',
             cell: ({row}) => {
                 return (
@@ -55,7 +54,7 @@ function App() {
             }
         },
         {
-            accessorKey: '',
+            id: 'email',
             header: 'User',
             cell: ({row}) => {
                 return <Text className="text-lowercase">{row.original?.User?.EMail}</Text>;
@@ -69,6 +68,7 @@ function App() {
             }
         },
         {
+            id: 'actions',
             header: 'Actions',
             cell: ({row}) => {
                 return (
