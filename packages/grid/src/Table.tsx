@@ -530,7 +530,6 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         if (unchanged) return;
         lastReported.current = entries;
         onSelectionChangeRef.current?.(entries.map(([, row]) => row));
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- runs after every render and compares by value itself
     });
 
     // v9 caches header groups and row models internally and re-renders on state change
