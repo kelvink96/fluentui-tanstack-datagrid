@@ -1,8 +1,9 @@
 import {Body1, Button, Card, Subtitle1, Title1, Title3, tokens} from '@fluentui/react-components';
-import {ArrowRightRegular, CodeRegular} from '@fluentui/react-icons';
+import {ArrowRightRegular, BookRegular, CodeRegular} from '@fluentui/react-icons';
 import {Flex} from '../components/Flex';
 
 export const REPO_URL = 'https://github.com/kelvink96/fluentui-tanstack-datagrid';
+export const STORYBOOK_URL = 'https://kelvink96.github.io/fluentui-tanstack-datagrid/';
 
 const features = [
     'Fluent UI styling on top of headless TanStack Table',
@@ -42,6 +43,9 @@ export function Landing() {
                     <Flex gap="12px">
                         <Button as="a" href="#/demo" appearance="primary" icon={<ArrowRightRegular/>} iconPosition="after">
                             Live demo
+                        </Button>
+                        <Button as="a" href={STORYBOOK_URL} target="_blank" rel="noreferrer" icon={<BookRegular/>}>
+                            Storybook
                         </Button>
                         <Button as="a" href={REPO_URL} target="_blank" rel="noreferrer" icon={<CodeRegular/>}>
                             GitHub

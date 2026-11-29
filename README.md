@@ -22,7 +22,7 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 - No column resizing, reordering, pinning, row selection or virtualization.
 - No responsive layout work beyond what Fluent UI provides.
 - No theming of its own. It inherits whatever `FluentProvider` theme you wrap it in; the demo uses `webLightTheme`.
-- Not published to npm yet, and no Storybook or hosted demo yet.
+- Not published to npm yet, and no hosted demo yet (Storybook is available, see below).
 
 ## Getting started
 
@@ -40,9 +40,20 @@ pnpm dev
 | `pnpm dev` | Start the demo app (Vite dev server) |
 | `pnpm build` | Build the grid library, then the demo app |
 | `pnpm preview` | Serve the production build |
+| `pnpm storybook` | Start Storybook for the grid |
 | `pnpm lint` | Run ESLint |
 | `pnpm typecheck` | Typecheck the grid and the demo |
 | `pnpm test` | Run the Vitest suite (Testing Library and vitest-axe) |
+
+## Storybook
+
+Stories for the grid (default, sorting, search, pagination options, empty, loading, custom cells and dark theme) live in `packages/grid/src/*.stories.tsx`, with a docs page and props table and the accessibility addon enabled. Use the Theme item in the toolbar to switch between light and dark.
+
+```bash
+pnpm storybook
+```
+
+The published Storybook is at https://kelvink96.github.io/fluentui-tanstack-datagrid/. It is built and deployed to GitHub Pages by `.github/workflows/storybook.yml` on every push to `main`. For the deploy to work, a maintainer must enable Pages in the repository settings (Settings > Pages > Source: GitHub Actions).
 
 ## Using the component
 
