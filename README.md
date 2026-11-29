@@ -19,7 +19,7 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 
 - No built-in search or filtering. The demo filters the array itself and passes the result as `data`.
 - No server-side (manual) pagination or sorting; all rows must be in memory.
-- No column resizing, reordering, pinning, row selection or virtualization.
+- No column reordering, pinning or virtualization.
 - No responsive layout work beyond what Fluent UI provides.
 - No theming of its own. It inherits whatever `FluentProvider` theme you wrap it in; the demo uses `webLightTheme`.
 - Not published to npm yet, and no hosted demo yet (Storybook is available, see below).
@@ -126,6 +126,7 @@ Use `GridColumnDef<TData>` for column definitions rather than TanStack's `Column
 - The table is wrapped in a labelled region, and the pagination controls in a labelled `nav`.
 - Header cells expose `aria-sort`; the table sets `aria-rowcount` and `aria-colcount`, and rows and cells set `aria-rowindex` and `aria-colindex`.
 - Sortable headers are buttons: Tab to one and press Enter or Space.
+- Each data column header has a resize handle (`role="separator"`, labelled "Resize <header> column"). Drag it with the pointer, or Tab to it and press Left or Right Arrow to change the width by 10px. Columns start at 180px and cannot be made narrower; the table scrolls horizontally when the columns no longer fit. The selection column is not resizable, and a column can opt out with `enableResizing: false` in its definition.
 - When `onRowClick` is set, rows are in the tab order. Enter or Space activates the focused row, Up/Down move between rows and Home/End jump to the first or last row on the page. Keys pressed on controls inside a row (buttons, menus) are not intercepted.
 - Pagination buttons, the "Go to page" input and the rows-per-page select have accessible names.
 - Tests run [vitest-axe](https://github.com/chaance/vitest-axe) against the grid. This does not replace manual testing with a screen reader.

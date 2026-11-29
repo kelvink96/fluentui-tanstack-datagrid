@@ -98,7 +98,9 @@ describe('Table', () => {
             renderTable({onRowClick});
 
             await user.tab(); // sort button Name
+            await user.tab(); // resize handle Name
             await user.tab(); // sort button Age
+            await user.tab(); // resize handle Age
             await user.tab(); // first row
             expect(screen.getAllByRole('row')[1]).toHaveFocus();
             await user.keyboard('{Enter}');
@@ -584,6 +586,89 @@ describe('Table', () => {
             await openMenu(user);
             // The popover is portalled outside the table's landmark region, so the page-level region rule does not apply.
             expect(await axe(baseElement, {rules: {region: {enabled: false}}})).toHaveNoViolations();
+        });
+    });
+    describe('column resizing', () => {
+        const handle = (name: string) => screen.getByRole('separator', {name: `Resize ${name} column`});
+        const headerWidth = (name: string) => screen.getByRole('columnheader', {name: new RegExp(name)}).style.width;
+
+        const drag = (el: HTMLElement, from: number, to: number) => {
+            fireEvent.mouseDown(el, {clientX: from});
+            fireEvent.mouseMove(document, {clientX: to});
+            fireEvent.mouseUp(document, {clientX: to});
+        };
+
+        it('puts a resize handle on every data column', () => {
+            renderTable();
+            expect(screen.getAllByRole('separator')).toHaveLength(2);
+            expect(handle('Name')).toHaveAttribute('aria-orientation', 'vertical');
+        });
+
+        it('does not put a handle on the selection column', () => {
+            renderTable({selectable: true});
+            expect(screen.getAllByRole('separator')).toHaveLength(2);
+            expect(screen.queryByRole('separator', {name: /Select/})).toBeNull();
+        });
+
+        it('hides the handle for a column that opts out', () => {
+            renderTable({columns: [{accessorKey: 'name', header: 'Name', enableResizing: false}, columns[1]]});
+            expect(screen.getAllByRole('separator')).toHaveLength(1);
+            expect(handle('Age')).toBeInTheDocument();
+        });
+
+        it('resizes a column by dragging its handle', () => {
+            renderTable();
+            drag(handle('Name'), 100, 150);
+            expect(headerWidth('Name')).toBe('230px');
+            expect(headerWidth('Age')).toBe('');
+        });
+
+        it('does not shrink a column below the minimum width when dragging', () => {
+            renderTable();
+            drag(handle('Name'), 100, 0);
+            expect(headerWidth('Name')).toBe('180px');
+        });
+
+        it('applies the resized width to the cells and keeps the table scrollable', () => {
+            renderTable();
+            drag(handle('Name'), 100, 200);
+            const firstCell = within(screen.getAllByRole('row')[1]).getAllByRole('cell')[0];
+            expect(firstCell.style.width).toBe('280px');
+            expect(screen.getByRole('table').style.minWidth).toBe('460px');
+        });
+
+        it('keeps the selection column at its fixed width while others resize', () => {
+            renderTable({selectable: true});
+            drag(handle('Name'), 100, 150);
+            const selectHeader = screen.getAllByRole('columnheader')[0];
+            expect(selectHeader.style.width).toBe('48px');
+            expect(screen.getByRole('table').style.minWidth).toBe(`${230 + 180 + 48}px`);
+        });
+
+        it('resizes from the keyboard, respecting the minimum width', async () => {
+            const user = userEvent.setup();
+            renderTable();
+            const name = handle('Name');
+            expect(name).toHaveAttribute('tabindex', '0');
+            name.focus();
+            await user.keyboard('{ArrowRight}');
+            expect(headerWidth('Name')).toBe('190px');
+            expect(name).toHaveAttribute('aria-valuenow', '190');
+            await user.keyboard('{ArrowLeft}{ArrowLeft}');
+            expect(headerWidth('Name')).toBe('180px');
+            expect(name).toHaveAttribute('aria-valuemin', '180');
+        });
+
+        it('does not sort when the handle is clicked', async () => {
+            const user = userEvent.setup();
+            renderTable();
+            await user.click(handle('Name'));
+            expect(screen.getByRole('columnheader', {name: /Name/})).toHaveAttribute('aria-sort', 'none');
+        });
+
+        it('has no axe violations with handles', async () => {
+            const {container} = renderTable({selectable: true});
+            expect(await axe(container)).toHaveNoViolations();
         });
     });
 });

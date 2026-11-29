@@ -126,6 +126,11 @@ export const ColumnMenu: Story = {
     args: {showColumnMenu: true, selectable: true, initialPageSize: 5},
 }
 
+/** Drag the edge of a header, or Tab to its handle and use Left/Right Arrow. Columns stop at 180px and the table scrolls sideways when they no longer fit. The selection column stays fixed. */
+export const ResizableColumns: Story = {
+    args: {selectable: true, initialPageSize: 5},
+}
+
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */
 export const DarkTheme: Story = {
     globals: {theme: 'dark'},

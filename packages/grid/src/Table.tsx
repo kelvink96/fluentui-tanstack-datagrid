@@ -2,6 +2,7 @@ import {
     Button,
     Checkbox,
     makeStyles,
+    mergeClasses,
     Menu,
     MenuItemCheckbox,
     MenuList,
@@ -24,7 +25,7 @@ import {
 import {ArrowNextFilled, TableSettingsRegular, ArrowPreviousFilled, ChevronLeftFilled, ChevronRightFilled} from '@fluentui/react-icons';
 import {memo, ReactElement, useCallback, useEffect, useMemo, useRef, useState} from "react";
 
-import {Cell, flexRender, PaginationState, Row, RowData, RowSelectionState, Updater, useTable} from '@tanstack/react-table';
+import {Cell, ColumnSizingState, flexRender, Header, PaginationState, Row, RowData, RowSelectionState, Table as TanStackTable, Updater, useTable} from '@tanstack/react-table';
 import {Empty} from './Empty';
 import {Flex} from './Flex';
 import {gridFeatures, GridColumnDef, GridFeatures} from './gridFeatures';
@@ -32,12 +33,21 @@ import {gridFeatures, GridColumnDef, GridFeatures} from './gridFeatures';
 /** Narrowest a column may get before the table scrolls horizontally instead of squeezing cells. */
 const MIN_COLUMN_WIDTH_PX = 180;
 
+/** Pixels moved by one arrow key press on a resize handle. */
+const KEYBOARD_RESIZE_STEP_PX = 10;
+
 const SELECT_COLUMN_ID = 'select';
 const SELECT_COLUMN_WIDTH_PX = 48;
 const selectColumnStyle = {
     width: `${SELECT_COLUMN_WIDTH_PX}px`,
     minWidth: `${SELECT_COLUMN_WIDTH_PX}px`,
     maxWidth: `${SELECT_COLUMN_WIDTH_PX}px`
+};
+
+/** Fixed width for the selection column, the resized width for a resized column, and none (auto) otherwise. */
+const columnStyle = (id: string, size: number, columnSizing: ColumnSizingState) => {
+    if (id === SELECT_COLUMN_ID) return selectColumnStyle;
+    return columnSizing[id] === undefined ? undefined : {width: `${size}px`};
 };
 
 /** Checkbox state for the select-all header: all rows on the page, some of them, or none. */
@@ -57,6 +67,7 @@ const selectionColumn = <TData extends RowData>(): GridColumnDef<TData> => ({
     ),
     enableSorting: false,
     enableHiding: false,
+    enableResizing: false,
     cell: ({row, table}) => (
         // Keeps a checkbox click from also counting as a row click.
         <span onClick={(e) => e.stopPropagation()}>
@@ -78,6 +89,26 @@ const useStyles = makeStyles({
     },
     body: {
         position: 'relative'
+    },
+    headerCell: {
+        position: 'relative'
+    },
+    resizeHandle: {
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        right: 0,
+        width: '8px',
+        cursor: 'col-resize',
+        touchAction: 'none',
+        userSelect: 'none',
+        '&:hover, &:active': {
+            backgroundColor: tokens.colorNeutralStroke1Hover
+        },
+        '&:focus-visible': {
+            outline: `2px solid ${tokens.colorBrandForeground1}`,
+            outlineOffset: '-2px'
+        }
     },
     toolbar: {
         display: 'flex',
@@ -152,6 +183,63 @@ export type TableProps<TData extends RowData> = Omit<FluentTableProps, 'children
     showColumnMenu?: boolean;
 };
 
+type ResizeHandleProps<TData extends RowData> = {
+    header: Header<GridFeatures, TData>;
+    table: TanStackTable<GridFeatures, TData>;
+    label: string;
+    columnSizing: ColumnSizingState;
+};
+
+/** Separator on a header's trailing edge: drag it with the pointer, or focus it and use the left/right arrow keys. */
+const ColumnResizeHandle = <TData extends RowData>({header, table, label, columnSizing}: ResizeHandleProps<TData>): ReactElement => {
+    const styles = useStyles();
+    const {column} = header;
+
+    // Until a column is resized its width is left to the browser, so pin the width it has on screen first.
+    // Otherwise the column would jump to its default size on the first drag.
+    const pinRenderedWidth = (target: HTMLElement) => {
+        const rendered = target.closest('th')?.getBoundingClientRect().width;
+        if (rendered && columnSizing[column.id] === undefined) {
+            table.setColumnSizing((old) => ({...old, [column.id]: rendered}));
+        }
+    };
+
+    const startDrag = header.getResizeHandler();
+
+    return (
+        <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={`Resize ${label} column`}
+            aria-valuenow={Math.round(column.getSize())}
+            aria-valuemin={column.columnDef.minSize}
+            aria-valuemax={column.columnDef.maxSize}
+            tabIndex={0}
+            className={styles.resizeHandle}
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => {
+                pinRenderedWidth(e.currentTarget);
+                startDrag(e);
+            }}
+            onTouchStart={(e) => {
+                pinRenderedWidth(e.currentTarget);
+                startDrag(e);
+            }}
+            onKeyDown={(e) => {
+                const direction = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+                if (!direction) return;
+                e.preventDefault();
+                pinRenderedWidth(e.currentTarget);
+                const size = Math.max(
+                    column.columnDef.minSize ?? 0,
+                    column.getSize() + direction * KEYBOARD_RESIZE_STEP_PX
+                );
+                table.setColumnSizing((old) => ({...old, [column.id]: size}));
+            }}
+        />
+    );
+};
+
 type TableRowProps<TData extends RowData> = {
     row: Row<GridFeatures, TData>;
     onClick?: (row: Row<GridFeatures, TData>) => void;
@@ -160,9 +248,11 @@ type TableRowProps<TData extends RowData> = {
     selected?: boolean;
     /** Passed down so the memoized row re-renders when columns are shown or hidden. */
     cells: Cell<GridFeatures, TData>[];
+    /** Passed down so the memoized row re-renders when a column is resized. */
+    columnSizing: ColumnSizingState;
 };
 
-const TableDataRow = <TData extends RowData>({row, onClick, index, selected, cells}: TableRowProps<TData>): ReactElement => {
+const TableDataRow = <TData extends RowData>({row, onClick, index, selected, cells, columnSizing}: TableRowProps<TData>): ReactElement => {
     const styles = useStyles();
     const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
         // Ignore keys pressed on controls inside the row (buttons, menus, ...).
@@ -187,7 +277,7 @@ const TableDataRow = <TData extends RowData>({row, onClick, index, selected, cel
                 <TableCell
                     key={cell.id}
                     aria-colindex={cellIndex + 1}
-                    style={cell.column.id === SELECT_COLUMN_ID ? selectColumnStyle : undefined}
+                    style={columnStyle(cell.column.id, cell.column.getSize(), columnSizing)}
                 >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </TableCell>
@@ -265,7 +355,11 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     };
 
     const allColumns = useMemo<GridColumnDef<TData>[]>(
-        () => selectable ? [selectionColumn<TData>(), ...columns] : columns,
+        () => {
+            // Every data column starts at, and may not shrink below, the minimum width.
+            const sized = columns.map((column) => ({size: MIN_COLUMN_WIDTH_PX, minSize: MIN_COLUMN_WIDTH_PX, ...column}));
+            return selectable ? [selectionColumn<TData>(), ...sized] : sized;
+        },
         [selectable, columns]
     );
 
@@ -335,9 +429,10 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const styles = useStyles();
 
     const visibleColumnCount = table.getVisibleLeafColumns().length;
-    const dataColumnCount = visibleColumnCount - (selectable ? 1 : 0);
     const hideableColumns = table.getAllLeafColumns().filter((column) => column.getCanHide());
-    const minTableWidth = dataColumnCount * MIN_COLUMN_WIDTH_PX + (selectable ? SELECT_COLUMN_WIDTH_PX : 0);
+    const columnSizing = table.state.columnSizing;
+    const minTableWidth = table.getVisibleLeafColumns()
+        .reduce((sum, column) => sum + (column.id === SELECT_COLUMN_ID ? SELECT_COLUMN_WIDTH_PX : column.getSize()), 0);
 
     if (data.length === 0 && !loading) {
         return <Empty aria-label="No data available"/>;
@@ -390,8 +485,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                         <TableHeaderCell
                                             key={header.id}
                                             colSpan={header.colSpan}
-                                            style={header.column.id === SELECT_COLUMN_ID ? selectColumnStyle : undefined}
-                                            className={header.column.getCanSort() ? 'table-header-button' : ''}
+                                            style={columnStyle(header.column.id, header.column.getSize(), columnSizing)}
+                                            className={mergeClasses(styles.headerCell, header.column.getCanSort() && 'table-header-button')}
                                             aria-sort={header.column.getIsSorted() ?
                                                 header.column.getIsSorted() === 'asc' ? 'ascending' : 'descending'
                                                 : 'none'
@@ -411,6 +506,14 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                                     {flexRender(header.column.columnDef.header, header.getContext())}
                                                 </Text>
                                             )}
+                                            {header.column.getCanResize() && (
+                                                <ColumnResizeHandle
+                                                    header={header}
+                                                    table={table}
+                                                    columnSizing={columnSizing}
+                                                    label={typeof header.column.columnDef.header === 'string' ? header.column.columnDef.header : header.column.id}
+                                                />
+                                            )}
                                         </TableHeaderCell>
                                     )
                                 ))}
@@ -426,6 +529,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                     onClick={onRowClick}
                                     selected={selectable ? row.getIsSelected() : undefined}
                                     cells={row.getVisibleCells()}
+                                    columnSizing={columnSizing}
                                 />
                             )
                         )}

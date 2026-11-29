@@ -1,5 +1,7 @@
 import {
     ColumnDef,
+    columnResizingFeature,
+    columnSizingFeature,
     columnVisibilityFeature,
     createPaginatedRowModel,
     createSortedRowModel,
@@ -16,6 +18,8 @@ import {
 
 // TanStack Table v9 is opt-in per feature: only what the grid uses is registered.
 export const gridFeatures = tableFeatures({
+    columnSizingFeature,
+    columnResizingFeature,
     columnVisibilityFeature,
     rowSortingFeature,
     rowPaginationFeature,
