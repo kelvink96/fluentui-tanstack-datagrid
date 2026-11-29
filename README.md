@@ -1,180 +1,134 @@
 # Fluent TanStack Grid
 
-A powerful and customizable data grid component built with Fluent UI and TanStack Table (React Table v8). This component combines the beautiful design system of Fluent UI with the powerful features of TanStack Table to create a feature-rich data grid solution.
+A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack Table v9](https://tanstack.com/table). It is a demo app plus a `Table` component in `src/components` that you can copy into your own project. It is not published to npm.
 
-![Fluent TanStack Grid Screenshot](https://github.com/user-attachments/assets/ffbbf81f-b5f8-4e8c-8e24-69ce397bd777)
+![Fluent TanStack Grid Screenshot](showcase.png)
 
 ## Features
 
-- 🎨 **Fluent UI Design System** - Beautiful, consistent Microsoft design language
-- 📊 **TanStack Table Integration** - Powerful table functionality with minimal setup
-- 🔍 **Real-time Search** - Fast, client-side search across all fields
-- 📱 **Responsive Design** - Works seamlessly across different screen sizes
-- 📄 **Pagination** - Built-in pagination for large datasets
-- 👤 **User Avatar Integration** - Visual user representation with Fluent UI avatars
-- 📅 **Date Formatting** - Clean, consistent date display
-- 🎯 **Action Buttons** - Integrated view, delete, and more actions
-- 🌈 **Theme Support** - Follows Fluent UI theming system
+- Fluent UI table markup (`Table`, `TableRow`, ...) driven by TanStack Table v9.
+- Client-side column sorting: click a sortable header to cycle ascending, descending, off. Headers expose `aria-sort`.
+- Client-side pagination: first/previous/next/last buttons, a "Go to page" input (out-of-range values are clamped) and a rows-per-page select (5, 10, 20, 50).
+- Optional "Showing x of y rows" summary.
+- Optional row activation through `onRowClick` (mouse, Enter or Space), with arrow-key navigation between rows.
+- Loading state (`loading`) and an empty state when `data` is empty.
+- Returns to the first page when the number of rows changes (for example after you filter the data).
+- `UserAvatar` and `Flex` helper components, and a `dateFormatter` utility used by the demo.
 
-## Installation
+## Not yet
+
+- No built-in search or filtering. The demo filters the array itself and passes the result as `data`.
+- No server-side (manual) pagination or sorting; all rows must be in memory.
+- No column resizing, reordering, pinning, row selection or virtualization.
+- No responsive layout work beyond what Fluent UI provides.
+- No theming of its own. It inherits whatever `FluentProvider` theme you wrap it in; the demo uses `webLightTheme`.
+- Not published as a package, and no Storybook or hosted demo yet.
+
+## Getting started
+
+Requires Node 20.19+ / 22.13+ and [pnpm](https://pnpm.io) (the version is pinned in `package.json`; use `corepack enable`).
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/fluent-tanstack-grid.git
-
-# Navigate to project directory
-cd fluent-tanstack-grid
-
-# Install dependencies
-npm install
+git clone https://github.com/kelvink96/fluentui-tanstack-datagrid.git
+cd fluentui-tanstack-datagrid
+pnpm install
+pnpm dev
 ```
 
-## Dependencies
+| Script | Purpose |
+| --- | --- |
+| `pnpm dev` | Start the Vite dev server |
+| `pnpm build` | Typecheck and build for production |
+| `pnpm preview` | Serve the production build |
+| `pnpm lint` | Run ESLint |
+| `pnpm typecheck` | Run the TypeScript project references check |
+| `pnpm test` | Run the Vitest suite (Testing Library and vitest-axe) |
 
-This project requires the following packages:
+## Using the component
 
-```json
-{
-  "dependencies": {
-    "@fluentui/react-components": "^9.x.x",
-    "@fluentui/react-icons": "^2.x.x",
-    "@tanstack/react-table": "^8.x.x",
-    "react": "^18.x.x",
-    "react-dom": "^18.x.x"
-  }
-}
-```
-
-## Usage
-
-Basic usage example:
+To use the grid in your own app, copy `src/components` (`Table`, `gridFeatures`, `Empty`, `Flex`) and install the peer packages: `@fluentui/react-components`, `@fluentui/react-icons`, `@tanstack/react-table` (v9), `react` and `react-dom` (v19).
 
 ```tsx
-import { Table } from './components';
-import { sampleUsers } from './constants';
+import {FluentProvider, webLightTheme} from '@fluentui/react-components';
+import {GridColumnDef, Table} from './components';
 
-function App() {
-  return (
-    <Table 
-      data={sampleUsers} 
-      columns={columns} 
-      showPagination 
-    />
-  );
+interface Person {
+    id: number;
+    name: string;
+    email: string;
 }
-```
 
-With search functionality:
-
-```tsx
-import { useState, useMemo } from 'react';
-import { SearchBox } from '@fluentui/react-components';
-
-function App() {
-  const [searchQuery, setSearchQuery] = useState('');
-
-  const filteredData = useMemo(() => {
-    return sampleUsers.filter(user => {
-      const searchTerm = searchQuery.toLowerCase();
-      const userName = user.User.Title.toLowerCase();
-      const userEmail = user.User.EMail.toLowerCase();
-      
-      return userName.includes(searchTerm) || userEmail.includes(searchTerm);
-    });
-  }, [searchQuery]);
-
-  return (
-    <>
-      <SearchBox 
-        placeholder="Search users..."
-        value={searchQuery}
-        onChange={(e, data) => setSearchQuery(data.value)}
-      />
-      <Table 
-        data={filteredData} 
-        columns={columns} 
-        showPagination
-      />
-    </>
-  );
-}
-```
-
-## Data Structure
-
-The component expects data in the following format:
-
-```typescript
-interface UserData {
-  User: {
-    Title: string;
-    EMail: string;
-  };
-  Modified: string;
-  Id: number;
-}
-```
-
-## Customization
-
-### Columns Configuration
-
-You can customize the columns by modifying the columns definition:
-
-```typescript
-const columns: ColumnDef<UserData>[] = [
-  {
-    accessorKey: '',
-    header: 'User',
-    cell: ({row}) => {
-      return (
-        <UserAvatar
-          name={row.original?.User?.Title}
-          email={row.original?.User?.EMail}
-        />
-      );
+const columns: GridColumnDef<Person>[] = [
+    {accessorKey: 'name', header: 'Name'},
+    {accessorKey: 'email', header: 'Email'},
+    {
+        id: 'actions',
+        header: 'Actions',
+        cell: ({row}) => <button onClick={() => alert(row.original.id)}>View</button>
     }
-  },
-  // ... more columns
 ];
-```
 
-### Theming
+const people: Person[] = [
+    {id: 1, name: 'Ada Lovelace', email: 'ada@example.com'},
+    {id: 2, name: 'Grace Hopper', email: 'grace@example.com'}
+];
 
-The component uses Fluent UI's theming system. You can customize the theme by wrapping your app with `FluentProvider`:
-
-```tsx
-import { FluentProvider, webLightTheme } from "@fluentui/react-components";
-
-function App() {
-  return (
-    <FluentProvider theme={webLightTheme}>
-      {/* Your components */}
-    </FluentProvider>
-  );
+export function App() {
+    return (
+        <FluentProvider theme={webLightTheme}>
+            <Table
+                data={people}
+                columns={columns}
+                initialPageSize={5}
+                showPageCount
+                onRowClick={(row) => console.log(row.original)}
+            />
+        </FluentProvider>
+    );
 }
 ```
+
+Use `GridColumnDef<TData>` for column definitions rather than TanStack's `ColumnDef`: TanStack v9 is opt-in per feature and the grid registers only sorting and pagination (see `src/components/gridFeatures.ts`). `src/App.tsx` shows a fuller example with custom cells, search, avatars and a menu.
+
+### Props
+
+`Table` also accepts Fluent UI `Table` props (for example `size`), which are passed to the underlying table.
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `data` | `TData[]` | required | Rows to display. An empty array renders the empty state. |
+| `columns` | `GridColumnDef<TData>[]` | required | Column definitions. |
+| `initialPageSize` | `number` | `10` | Page size on first render. The rows-per-page select offers 5, 10, 20 and 50. |
+| `showPagination` | `boolean` | `true` | Show the first/previous/next/last buttons. |
+| `showPageSelector` | `boolean` | `true` | Show "Page x of y" and the "Go to page" input. |
+| `showPageLength` | `boolean` | `true` | Show the rows-per-page select. |
+| `showPageCount` | `boolean` | `false` | Show "Showing x of y rows". |
+| `loading` | `boolean` | `false` | Overlays a loading indicator on the table body while data loads. |
+| `onRowClick` | `(row: Row<GridFeatures, TData>) => void` | none | Called when a row is clicked, or activated with Enter or Space. Rows are focusable only when this is set. |
+
+## Keyboard and accessibility
+
+- The table is wrapped in a labelled region, and the pagination controls in a labelled `nav`.
+- Header cells expose `aria-sort`; the table sets `aria-rowcount` and `aria-colcount`, and rows and cells set `aria-rowindex` and `aria-colindex`.
+- Sortable headers are buttons: Tab to one and press Enter or Space.
+- When `onRowClick` is set, rows are in the tab order. Enter or Space activates the focused row, Up/Down move between rows and Home/End jump to the first or last row on the page. Keys pressed on controls inside a row (buttons, menus) are not intercepted.
+- Pagination buttons, the "Go to page" input and the rows-per-page select have accessible names.
+- Tests run [vitest-axe](https://github.com/chaance/vitest-axe) against the grid. This does not replace manual testing with a screen reader.
+
+## Breaking changes
+
+See [CHANGELOG.md](CHANGELOG.md) for API changes between versions, including the `pageCount` to `initialPageSize` rename and the removal of the unused `filters` prop.
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-1. Fork the project
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+1. Fork the repository and create a branch.
+2. Make your change and run `pnpm lint`, `pnpm typecheck` and `pnpm test`.
+3. Open a pull request. CI runs lint, typecheck, test and build.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE.md](LICENSE.md) file for details.
+[MIT](LICENSE) (c) 2026 Kelvin Kiprop
 
 ## Acknowledgments
 
-- Microsoft Fluent UI Team
-- TanStack Table Team
-- All contributors to this project
-
-## Support
-
-For support, please open an issue in the GitHub repository or contact [your-email@example.com].
+- The Fluent UI and TanStack Table teams.
