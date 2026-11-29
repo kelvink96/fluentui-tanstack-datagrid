@@ -29,7 +29,11 @@ const MIN_COLUMN_WIDTH_PX = 180;
 
 const SELECT_COLUMN_ID = 'select';
 const SELECT_COLUMN_WIDTH_PX = 48;
-const selectColumnStyle = {flex: `0 0 ${SELECT_COLUMN_WIDTH_PX}px`, minWidth: `${SELECT_COLUMN_WIDTH_PX}px`};
+const selectColumnStyle = {
+    width: `${SELECT_COLUMN_WIDTH_PX}px`,
+    minWidth: `${SELECT_COLUMN_WIDTH_PX}px`,
+    maxWidth: `${SELECT_COLUMN_WIDTH_PX}px`
+};
 
 /** Checkbox state for the select-all header: all rows on the page, some of them, or none. */
 const pageSelectionState = (table: {getIsAllPageRowsSelected(): boolean; getIsSomePageRowsSelected(): boolean}) => {
