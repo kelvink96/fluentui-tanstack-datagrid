@@ -17,18 +17,10 @@ import {
 import {ArrowNextFilled, ArrowPreviousFilled, ChevronLeftFilled, ChevronRightFilled} from '@fluentui/react-icons';
 import {memo, ReactElement, useCallback, useMemo, useState} from "react";
 
-import {
-    ColumnDef,
-    flexRender,
-    getCoreRowModel,
-    getFilteredRowModel,
-    getPaginationRowModel,
-    getSortedRowModel,
-    PaginationState,
-    useReactTable
-} from '@tanstack/react-table';
+import {flexRender, PaginationState, RowData, useTable} from '@tanstack/react-table';
 import {Empty} from './Empty';
 import {Flex} from './Flex';
+import {gridFeatures, GridColumnDef} from './gridFeatures';
 
 const useStyles = makeStyles({
     focusVisible: {
@@ -39,9 +31,9 @@ const useStyles = makeStyles({
     }
 });
 
-export type TableProps<TData, TValue> = Partial<FluentTableProps> & {
+export type TableProps<TData extends RowData> = Partial<FluentTableProps> & {
     data: TData[];
-    columns: ColumnDef<TData, TValue>[];
+    columns: GridColumnDef<TData>[];
     filters?: boolean;
     showPagination?: boolean;
     showPageCount?: boolean;
@@ -73,7 +65,7 @@ const MemoizedTableRow = memo(
                 aria-rowindex={index + 1}
                 className={styles.focusVisible}
             >
-                {row.getVisibleCells().map((cell: any, cellIndex: number) => (
+                {row.getAllCells().map((cell: any, cellIndex: number) => (
                     <TableCell
                         key={cell.id}
                         role="cell"
@@ -91,7 +83,7 @@ const MemoizedTableRow = memo(
     }
 );
 
-export const Table = <TData, TValue>(props: TableProps<TData, TValue>): ReactElement => {
+export const Table = <TData extends RowData>(props: TableProps<TData>): ReactElement => {
     const {
         columns,
         data,
@@ -144,28 +136,22 @@ export const Table = <TData, TValue>(props: TableProps<TData, TValue>): ReactEle
         }
     }, []);
 
-    const table = useReactTable({
+    const table = useTable({
+        features: gridFeatures,
         data,
         columns,
         debugTable: true,
-        getCoreRowModel: getCoreRowModel(),
-        getSortedRowModel: getSortedRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
-        getPaginationRowModel: getPaginationRowModel(),
         onPaginationChange: setPagination,
         //no need to pass pageCount or rowCount with client-side pagination as it is calculated automatically
         state: {
             pagination
-        },
-        enableColumnResizing: true
+        }
         // autoResetPageIndex: false, // turn off page index reset when sorting or filtering
     });
 
-    // Memoize header groups
-    const headerGroups = useMemo(() => table.getHeaderGroups(), [table]);
-
-    // Memoize rows
-    const rows = useMemo(() => table.getRowModel().rows, [table.getRowModel().rows]);
+    // v9 caches header groups and row models internally and re-renders on state change
+    const headerGroups = table.getHeaderGroups();
+    const rows = table.getRowModel().rows;
 
     if (loading) {
         return <Spinner label="Loading table data"/>;
@@ -269,7 +255,7 @@ export const Table = <TData, TValue>(props: TableProps<TData, TValue>): ReactEle
                                     <Flex>
                                         <div>Page</div>
                                         <Text weight="semibold">
-                                            {table.getState().pagination.pageIndex + 1} of{' '}
+                                            {table.state.pagination.pageIndex + 1} of{' '}
                                             {table.getPageCount().toLocaleString()}
                                         </Text>
                                     </Flex>
@@ -278,7 +264,7 @@ export const Table = <TData, TValue>(props: TableProps<TData, TValue>): ReactEle
                                         <SpinButton
                                             min={1}
                                             max={table.getPageCount()}
-                                            defaultValue={table.getState().pagination.pageIndex + 1}
+                                            defaultValue={table.state.pagination.pageIndex + 1}
                                             onChange={(_ev, data) => {
                                                 const page = data.value ? Number(data.value) - 1 : 0;
                                                 table.setPageIndex(page);
@@ -292,7 +278,7 @@ export const Table = <TData, TValue>(props: TableProps<TData, TValue>): ReactEle
                                 {showPageLength && (
                                     <Flex>
                                         <Select
-                                            value={table.getState().pagination.pageSize}
+                                            value={table.state.pagination.pageSize}
                                             onChange={(e) => {
                                                 table.setPageSize(Number(e.target.value));
                                             }}
