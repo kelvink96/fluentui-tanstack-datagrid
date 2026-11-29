@@ -541,6 +541,22 @@ describe('Table', () => {
             expect(names(1)).toEqual(['30', '25', '35']);
         });
 
+        it('drops the filter of a column when it is hidden', async () => {
+            const user = userEvent.setup();
+            renderTable({
+                showColumnMenu: true,
+                columns: [{accessorKey: 'name', header: 'Name', enableColumnFilter: true}, {accessorKey: 'age', header: 'Age'}]
+            });
+            await user.type(screen.getByRole('textbox', {name: 'Filter Name'}), 'alice');
+            expect(names()).toEqual(['Alice']);
+
+            await user.click(screen.getByRole('button', {name: 'Columns'}));
+            await user.click(within(await screen.findByRole('menu')).getByRole('menuitemcheckbox', {name: 'Name'}));
+
+            // The age column remains, and every row is back: nothing is filtering invisibly.
+            expect(names()).toEqual(['30', '25', '35']);
+        });
+
         it('keeps aria-colcount and aria-colindex in step with the visible columns', async () => {
             const user = userEvent.setup();
             renderTable({showColumnMenu: true});

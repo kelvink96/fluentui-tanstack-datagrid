@@ -612,7 +612,12 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                     <Menu
                         checkedValues={{visible: hideableColumns.filter((c) => c.getIsVisible()).map((c) => c.id)}}
                         onCheckedValueChange={(_e, {checkedItems}) => {
-                            hideableColumns.forEach((column) => column.toggleVisibility(checkedItems.includes(column.id)));
+                            hideableColumns.forEach((column) => {
+                                const visible = checkedItems.includes(column.id);
+                                column.toggleVisibility(visible);
+                                // A hidden column has no filter input, so its filter could not be changed or seen.
+                                if (!visible) column.setFilterValue(undefined);
+                            });
                         }}
                     >
                         <MenuTrigger disableButtonEnhancement>
