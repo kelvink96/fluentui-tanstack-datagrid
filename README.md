@@ -13,6 +13,9 @@ A data grid built with [Fluent UI v9](https://react.fluentui.dev) and [TanStack 
 - Optional "Showing x of y rows" summary.
 - Optional server-side mode (`rowCount`): you fetch each page and sort order, the grid reports page and sort changes. Selection persists across pages by row id.
 - Optional virtualisation (`virtualize`): only the rows in view are rendered, so tens of thousands of rows stay fast.
+- Optional tree grid (`getSubRows`): chevron and indent in the first column, `aria-level`/`aria-expanded` on rows, Right/Left Arrow to expand and collapse.
+- Optional expandable detail rows (`renderRowDetail`): a toggle column opens a panel under the row, accordion style.
+- Optional grouping (`grouping`): rows sharing a column value sit under an expandable group row showing the value and count.
 - Optional row activation through `onRowClick` (mouse, Enter or Space), with arrow-key navigation between rows.
 - Loading state (`loading`) and an empty state when `data` is empty.
 - Returns to the first page when the number of rows changes (for example after you filter the data).
@@ -102,7 +105,7 @@ export function App() {
 }
 ```
 
-Use `GridColumnDef<TData>` for column definitions rather than TanStack's `ColumnDef`: TanStack v9 is opt-in per feature and the grid registers only sorting, filtering, pagination, selection, column visibility and sizing (see `packages/grid/src/gridFeatures.ts`). `apps/demo/src/pages/Demo.tsx` shows a fuller example with custom cells, search, avatars and a menu.
+Use `GridColumnDef<TData>` for column definitions rather than TanStack's `ColumnDef`: TanStack v9 is opt-in per feature and the grid registers only sorting, filtering, pagination, selection, expanding, grouping, column visibility and sizing (see `packages/grid/src/gridFeatures.ts`). `apps/demo/src/pages/Demo.tsx` shows a fuller example with custom cells, search, avatars and a menu.
 
 ### Props
 
@@ -131,6 +134,22 @@ Use `GridColumnDef<TData>` for column definitions rather than TanStack's `Column
 | `virtualize` | `boolean` | `false` | Renders only the rows in view inside a scrolling box with a sticky header (see below). Replaces client-side pagination. |
 | `virtualHeight` | `number` | `480` | Height in pixels of the scrolling box. Only used with `virtualize`. |
 | `rowHeight` | `number` | `44` | Height in pixels of every row. Only used with `virtualize`. |
+| `getSubRows` | `(row: TData) => TData[] \| undefined` | none | Turns the table into a tree grid (see Expanding rows below). |
+| `renderRowDetail` | `(row: Row<GridFeatures, TData>) => ReactNode` | none | Adds a toggle column and a detail panel under each open row. Ignored with `virtualize`. |
+| `grouping` | `string[]` | none | Column ids to group rows by. Group rows show the value and row count and cannot be selected. |
+| `expanded` | `ExpandedState` | internal | Which rows are expanded, by row id (`true` for all). Controlled expansion. |
+| `onExpandedChange` | `(expanded: ExpandedState) => void` | none | Called when the user expands or collapses a row. |
+| `defaultExpanded` | `boolean` | `false` | Expand every row on first render. |
+
+### Expanding rows
+
+`getSubRows`, `renderRowDetail` and `grouping` are three ways of expanding rows, and they are mutually exclusive: if more than one is set, the first in that order is used and a development warning is logged.
+
+- **Tree grid (`getSubRows`)**: the table gets the `treegrid` role. Pages count top-level rows, so children stay with their parent. A filter that matches a child keeps its parents visible, expanded. Rows are selected independently (selecting a parent does not select its children). Pass `getRowId` so expansion survives the data being replaced; without it expansion resets when the number of rows changes.
+- **Detail rows (`renderRowDetail`)**: the table keeps the `table` role; the toggle is a button with `aria-expanded` and `aria-controls`, and detail rows count in `aria-rowindex`.
+- **Grouping (`grouping`)**: changing `grouping` collapses every group, and an empty array is a flat table.
+
+Not supported yet: tree or grouping together with server-side mode, and detail rows with `virtualize`.
 
 ### Virtualisation
 
@@ -182,6 +201,7 @@ Pass `rowCount` (the total on the server) to let the server do the paging and so
 - Each data column header has a resize handle (`role="separator"`, labelled "Resize <header> column"). Drag it with the pointer, or Tab to it and press Left or Right Arrow to change the width by 10px. Columns start at 180px and cannot be made narrower; the table scrolls horizontally when the columns no longer fit. The selection column is not resizable, and a column can opt out with `enableResizing: false` in its definition.
 - Columns with `enableColumnFilter: true` show a text input under the header, labelled "Filter <header>". It is a normal tab stop, and typing filters immediately. Filters are not applied to columns that do not opt in.
 - When `onRowClick` is set, rows are in the tab order. Enter or Space activates the focused row, Up/Down move between rows and Home/End jump to the first or last row on the page. Keys pressed on controls inside a row (buttons, menus) are not intercepted.
+- In a tree grid or grouped table, rows are in the tab order. Right Arrow expands the focused row, Left Arrow collapses it (or moves to its parent), and the chevron is also a button.
 - Pagination buttons, the "Go to page" input and the rows-per-page select have accessible names.
 - Tests run [vitest-axe](https://github.com/chaance/vitest-axe) against the grid. This does not replace manual testing with a screen reader.
 

@@ -19,6 +19,7 @@
 ### Added
 
 - `Table`: `onRowClick(row)`, called on click and on Enter/Space. Rows are only focusable when it is set.
+- `Table`: tree grid (`getSubRows`, `expanded`, `onExpandedChange`, `defaultExpanded`), expandable detail rows (`renderRowDetail`) and grouping by column (`grouping`). They are mutually exclusive, and are not supported together with server-side mode (tree, grouping) or `virtualize` (detail rows). Storybook has stories for each, plus selection with bulk actions and selection across pages.
 
 ### Changed
 

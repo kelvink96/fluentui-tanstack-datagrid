@@ -280,6 +280,68 @@ export const GroupedByColumn: Story = {
     render: () => <GroupedExample/>,
 }
 
+function BulkActionsExample() {
+    const [rows, setRows] = useState(people)
+    const [selected, setSelected] = useState<Person[]>([])
+    return (
+        <>
+            <div style={{display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, minHeight: 32}}>
+                <Text aria-live="polite">{selected.length} selected</Text>
+                <Button
+                    disabled={selected.length === 0}
+                    onClick={() => {
+                        const ids = new Set(selected.map((row) => row.id))
+                        setRows((current) => current.filter((row) => !ids.has(row.id)))
+                    }}
+                >
+                    Delete selected
+                </Button>
+            </div>
+            <Table<Person>
+                data={rows}
+                columns={columns}
+                selectable
+                getRowId={(row) => String(row.id)}
+                onSelectionChange={setSelected}
+                initialPageSize={5}
+            />
+        </>
+    )
+}
+
+/** `onSelectionChange` drives a bulk-action bar. Deleting rows works because `getRowId` ties the selection to row ids, so it follows the data. */
+export const SelectionWithBulkActions: Story = {
+    render: () => <BulkActionsExample/>,
+}
+
+function SelectionAcrossPagesExample() {
+    const [pagination, setPagination] = useState<PaginationState>({pageIndex: 0, pageSize: 5})
+    const [selected, setSelected] = useState<Person[]>([])
+    const pageIds = new Set(people.slice(pagination.pageIndex * pagination.pageSize, (pagination.pageIndex + 1) * pagination.pageSize).map((row) => row.id))
+    const onThisPage = selected.filter((row) => pageIds.has(row.id)).length
+    return (
+        <>
+            <Text aria-live="polite" style={{display: 'block', marginBottom: 8}}>
+                {selected.length} selected ({onThisPage} on this page)
+            </Text>
+            <Table<Person>
+                data={people}
+                columns={columns}
+                selectable
+                getRowId={(row) => String(row.id)}
+                onSelectionChange={setSelected}
+                pagination={pagination}
+                onPaginationChange={setPagination}
+            />
+        </>
+    )
+}
+
+/** Selection spans pages: the header checkbox covers the current page, and `onSelectionChange` receives every selected row, including those on other pages. */
+export const SelectionAcrossPages: Story = {
+    render: () => <SelectionAcrossPagesExample/>,
+}
+
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */
 export const DarkTheme: Story = {
     globals: {theme: 'dark'},
