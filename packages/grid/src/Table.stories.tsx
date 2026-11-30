@@ -1,12 +1,12 @@
 import {useEffect, useMemo, useState} from 'react'
-import type {PaginationState, SortingState} from '@tanstack/react-table'
+import type {ExpandedState, PaginationState, SortingState} from '@tanstack/react-table'
 import type {Meta, StoryObj} from '@storybook/react-vite'
 import {fn} from 'storybook/test'
-import {Badge, SearchBox, Text} from '@fluentui/react-components'
+import {Badge, Button, SearchBox, Text} from '@fluentui/react-components'
 
 import {Table} from './Table'
 import type {GridColumnDef} from './gridFeatures'
-import {columns, makePeople, type Person, people} from './storyData'
+import {columns, makePeople, type OrgNode, orgChart, orgColumns, type Person, people} from './storyData'
 
 const meta = {
     title: 'Grid/Table',
@@ -199,6 +199,40 @@ const manyPeople = makePeople(50_000)
  */
 export const Virtualised: Story = {
     args: {data: manyPeople, virtualize: true, virtualHeight: 480, rowHeight: 44, selectable: true, onRowClick: fn(), getRowId: (row) => String(row.id)},
+}
+
+/**
+ * `getSubRows` turns the table into a tree grid. The first column gets a chevron and indent, rows expose `aria-level` and
+ * `aria-expanded`, and Right/Left Arrow expand and collapse the focused row (Left on a child moves to its parent).
+ * Pages count top-level rows, sorting orders siblings, and a filter that matches a child keeps its parents visible. Pass `getRowId` so expansion survives data changes.
+ */
+export const TreeGrid: Story = {
+    render: () => <Table<OrgNode> data={orgChart} columns={orgColumns} getSubRows={(node) => node.reports} getRowId={(node) => node.id}/>,
+}
+
+function TreeGridControlledExample() {
+    const [expanded, setExpanded] = useState<ExpandedState>({})
+    return (
+        <>
+            <div style={{display: 'flex', gap: 8, marginBottom: 8}}>
+                <Button onClick={() => setExpanded(true)}>Expand all</Button>
+                <Button onClick={() => setExpanded({})}>Collapse all</Button>
+            </div>
+            <Table<OrgNode>
+                data={orgChart}
+                columns={orgColumns}
+                getSubRows={(node) => node.reports}
+                getRowId={(node) => node.id}
+                expanded={expanded}
+                onExpandedChange={setExpanded}
+            />
+        </>
+    )
+}
+
+/** The consumer owns the expanded state (`expanded` / `onExpandedChange`), so it can drive it from outside, here with Expand all and Collapse all. */
+export const TreeGridControlled: Story = {
+    render: () => <TreeGridControlledExample/>,
 }
 
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */

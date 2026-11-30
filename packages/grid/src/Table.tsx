@@ -23,11 +23,11 @@ import {
     Tag,
     Text
 } from '@fluentui/react-components';
-import {ArrowNextFilled, TableSettingsRegular, ArrowPreviousFilled, ChevronLeftFilled, ChevronRightFilled} from '@fluentui/react-icons';
+import {ArrowNextFilled, TableSettingsRegular, ArrowPreviousFilled, ChevronDownRegular, ChevronLeftFilled, ChevronRightFilled, ChevronRightRegular} from '@fluentui/react-icons';
 import {useVirtualizer} from '@tanstack/react-virtual';
 import {memo, ReactElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 
-import {Cell, ColumnSizingState, flexRender, Header, PaginationState, Row, RowData, RowSelectionState, SortingState, Table as TanStackTable, Updater, useTable} from '@tanstack/react-table';
+import {Cell, ColumnFiltersState, ColumnSizingState, ExpandedState, flexRender, Header, PaginationState, Row, RowData, RowSelectionState, SortingState, Table as TanStackTable, Updater, useTable} from '@tanstack/react-table';
 import {Empty} from './Empty';
 import {Flex} from './Flex';
 import {gridFeatures, GridColumnDef, GridFeatures} from './gridFeatures';
@@ -102,6 +102,17 @@ const selectionColumn = <TData extends RowData>(): GridColumnDef<TData> => ({
 });
 
 const useStyles = makeStyles({
+    expanderCell: {
+        display: 'flex',
+        alignItems: 'center',
+        columnGap: tokens.spacingHorizontalXS
+    },
+    // Same width as the small transparent chevron button, so rows without children line up with their siblings.
+    expanderSpacer: {
+        display: 'inline-block',
+        flexShrink: 0,
+        width: '24px'
+    },
     focusVisible: {
         '&:focus-visible': {
             outline: '2px solid var(--colorBrandForeground1)',
@@ -249,6 +260,19 @@ export type TableProps<TData extends RowData> = Omit<FluentTableProps, 'children
     virtualHeight?: number;
     /** Height in pixels of every row when `virtualize` is set. Defaults to 44, the height of a medium Fluent row. */
     rowHeight?: number;
+    /**
+     * Returns the children of a row, which turns the table into a tree grid: the first data column gets an
+     * expand/collapse chevron and indent, and rows expose `aria-level` and `aria-expanded`. Pages count top-level
+     * rows, so children stay on the page of their parent. A filter that matches a child keeps its parents visible,
+     * expanded. Pass `getRowId` so expansion and selection survive the data being replaced.
+     */
+    getSubRows?: (row: TData) => TData[] | undefined;
+    /** Which rows are expanded, keyed by row id (`true` for all). Makes expansion controlled. */
+    expanded?: ExpandedState;
+    /** Called with the new expanded state when the user expands or collapses a row. */
+    onExpandedChange?: (expanded: ExpandedState) => void;
+    /** Expand every row on first render. Later changes are the user's, or the consumer's through `expanded`. */
+    defaultExpanded?: boolean;
 };
 
 type ResizeHandleProps<TData extends RowData> = {
@@ -321,6 +345,43 @@ type TableRowProps<TData extends RowData> = {
     cells: Cell<GridFeatures, TData>[];
     /** Passed down so the memoized row re-renders when a column is resized. */
     columnSizing: ColumnSizingState;
+    /** Set in tree mode. `expanded` is `undefined` for rows without children. Passed down so the memoized row re-renders. */
+    tree?: {expanded: boolean | undefined; posInSet: number; setSize: number};
+};
+
+/** Indent in pixels per level of a tree row. */
+const TREE_INDENT_PX = 20;
+
+type ExpanderCellProps<TData extends RowData> = {
+    row: Row<GridFeatures, TData>;
+    label: string;
+    expanded: boolean | undefined;
+    children: React.ReactNode;
+};
+
+/** Chevron and indent in front of a tree row's first data cell. Rows without children get a spacer so text lines up. */
+const ExpanderCell = <TData extends RowData>({row, label, expanded, children}: ExpanderCellProps<TData>): ReactElement => {
+    const styles = useStyles();
+    return (
+        <div className={styles.expanderCell} style={{paddingInlineStart: `${row.depth * TREE_INDENT_PX}px`}}>
+            {expanded === undefined ? (
+                <span className={styles.expanderSpacer}/>
+            ) : (
+                <Button
+                    appearance="transparent"
+                    size="small"
+                    icon={expanded ? <ChevronDownRegular/> : <ChevronRightRegular/>}
+                    aria-label={`${expanded ? 'Collapse' : 'Expand'} ${label}`}
+                    // Keeps a chevron click from also counting as a row click.
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        row.toggleExpanded();
+                    }}
+                />
+            )}
+            {children}
+        </div>
+    );
 };
 
 /** Empty row standing in for the rows that are not rendered, so the scroll height and thumb stay right. */
@@ -330,36 +391,64 @@ const SpacerRow = ({height, colSpan}: {height: number; colSpan: number}): ReactE
     </tr>
 );
 
-const TableDataRow = <TData extends RowData>({row, onClick, index, height, selected, cells, columnSizing}: TableRowProps<TData>): ReactElement => {
+const TableDataRow = <TData extends RowData>({row, onClick, index, height, selected, cells, columnSizing, tree}: TableRowProps<TData>): ReactElement => {
     const styles = useStyles();
-    const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTableRowElement>) => {
         // Ignore keys pressed on controls inside the row (buttons, menus, ...).
         if (e.target !== e.currentTarget) return;
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (tree && e.key === 'ArrowRight' && tree.expanded === false) {
             e.preventDefault();
-            onClick?.(row);
+            row.toggleExpanded(true);
+        } else if (tree && e.key === 'ArrowLeft') {
+            e.preventDefault();
+            if (tree.expanded) {
+                row.toggleExpanded(false);
+            } else if (row.parentId !== undefined) {
+                const parent = Array.from(e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('tr[data-row-id]') ?? [])
+                    .find((el) => el.dataset.rowId === row.parentId);
+                parent?.focus();
+            }
+        } else if (onClick && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            onClick(row);
         }
-    }, [onClick, row]);
+    }, [onClick, row, tree]);
+
+    // Tree rows are focusable so they can be expanded from the keyboard.
+    const interactive = Boolean(onClick || tree);
+    const expanderCellId = tree ? cells.find((cell) => cell.column.id !== SELECT_COLUMN_ID)?.id : undefined;
 
     return (
         <TableRow
             style={{borderBottom: 'none', marginBottom: '10px', height}}
             onClick={onClick ? () => onClick(row) : undefined}
-            onKeyDown={onClick ? handleKeyDown : undefined}
-            tabIndex={onClick ? 0 : undefined}
+            onKeyDown={interactive ? handleKeyDown : undefined}
+            tabIndex={interactive ? 0 : undefined}
             aria-rowindex={index + 1}
             aria-selected={selected}
-            className={onClick ? styles.focusVisible : undefined}
+            aria-level={tree ? row.depth + 1 : undefined}
+            aria-expanded={tree?.expanded}
+            aria-posinset={tree?.posInSet}
+            aria-setsize={tree?.setSize}
+            data-row-id={tree ? row.id : undefined}
+            className={interactive ? styles.focusVisible : undefined}
         >
-            {cells.map((cell, cellIndex) => (
-                <TableCell
-                    key={cell.id}
-                    aria-colindex={cellIndex + 1}
-                    style={columnStyle(cell.column.id, cell.column.getSize(), columnSizing)}
-                >
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                </TableCell>
-            ))}
+            {cells.map((cell, cellIndex) => {
+                const content = flexRender(cell.column.columnDef.cell, cell.getContext());
+                return (
+                    <TableCell
+                        key={cell.id}
+                        aria-colindex={cellIndex + 1}
+                        style={columnStyle(cell.column.id, cell.column.getSize(), columnSizing)}
+                    >
+                        {tree && cell.id === expanderCellId ? (
+                            <ExpanderCell row={row} label={String(cell.getValue() ?? 'row')} expanded={tree.expanded}>
+                                {content}
+                            </ExpanderCell>
+                        ) : content}
+                    </TableCell>
+                );
+            })}
         </TableRow>
     );
 };
@@ -391,6 +480,10 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         virtualize = false,
         virtualHeight = DEFAULT_VIRTUAL_HEIGHT_PX,
         rowHeight = DEFAULT_ROW_HEIGHT_PX,
+        getSubRows,
+        expanded: controlledExpanded,
+        onExpandedChange,
+        defaultExpanded = false,
         ...others
     } = props;
     const serverSide = rowCount !== undefined;
@@ -420,6 +513,18 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
 
     const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
+    const treeMode = getSubRows !== undefined;
+    const [ownExpanded, setOwnExpanded] = useState<ExpandedState>(defaultExpanded ? true : {});
+    const expanded = controlledExpanded ?? ownExpanded;
+    const handleExpandedChange = (updater: Updater<ExpandedState>) => {
+        const next = typeof updater === 'function' ? updater(expanded) : updater;
+        setOwnExpanded(next);
+        onExpandedChange?.(next);
+    };
+    // Filters are held here, not inside the table, because a tree that is being filtered shows its matches expanded.
+    const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+    const filteringTree = treeMode && columnFilters.length > 0;
+
     // Go back to the first page when the data set changes (e.g. after searching),
     // otherwise the user can be left on a page that no longer exists.
     const [prevDataLength, setPrevDataLength] = useState(data.length);
@@ -430,6 +535,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             setPagination((p) => ({...p, pageIndex: 0}));
             // Without getRowId, row ids are positions in `data`, so a selection no longer points at the same rows.
             if (!getRowId) setRowSelection({});
+            // Likewise for expansion, which is held here and so is not reset by the table itself.
+            if (!getRowId && treeMode) setOwnExpanded({});
         }
     }
 
@@ -496,6 +603,13 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         onPaginationChange: setPagination,
         onSortingChange: handleSortingChange,
         onRowSelectionChange: handleRowSelectionChange,
+        onExpandedChange: handleExpandedChange,
+        onColumnFiltersChange: setColumnFilters,
+        getSubRows,
+        // Pages count top-level rows, so a parent never ends up on a different page from its children.
+        paginateExpandedRows: false,
+        // Keep the parents of matching children, so a match is never shown without its context.
+        filterFromLeafRows: true,
         // With client-side pagination the row count is calculated; the server provides it otherwise.
         // Virtualised client-side tables show every row, so there is no page to slice.
         manualPagination: serverSide || virtualize,
@@ -504,7 +618,9 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         state: {
             pagination,
             sorting,
-            rowSelection
+            rowSelection,
+            columnFilters,
+            expanded: filteringTree ? true : expanded
         }
         // autoResetPageIndex: false, // turn off page index reset when sorting or filtering
     });
@@ -537,6 +653,23 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const rows = table.getRowModel().rows;
 
     const styles = useStyles();
+
+    // aria-posinset / aria-setsize of each rendered row among its siblings.
+    const siblingInfo = useMemo(() => {
+        if (!treeMode) return undefined;
+        const pageOffset = virtualize && !serverSide ? 0 : pageIndex * pagination.pageSize;
+        const seen = new Map<string | undefined, number>();
+        const info = new Map<string, {posInSet: number; setSize: number}>();
+        rows.forEach((row) => {
+            const position = (seen.get(row.parentId) ?? 0) + 1;
+            seen.set(row.parentId, position);
+            info.set(row.id, row.depth === 0
+                ? {posInSet: pageOffset + position, setSize: table.getRowCount()}
+                : {posInSet: position, setSize: row.getParentRow()?.subRows.length ?? position});
+        });
+        return info;
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed whenever the rendered rows change
+    }, [treeMode, rows, virtualize, serverSide, pageIndex, pagination.pageSize]);
 
     const scrollerRef = useRef<HTMLDivElement>(null);
     // eslint-disable-next-line react-hooks/incompatible-library -- the component is not memoised by the compiler, which is what the virtualiser requires
@@ -665,6 +798,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                     aria-rowcount={table.getRowCount() + headerGroups.length}
                     aria-colcount={visibleColumnCount}
                     aria-busy={loading}
+                    role={treeMode ? 'treegrid' : others.role}
                 >
                     <TableHeader className={virtualize ? styles.stickyHeader : undefined}>
                         {headerGroups.map((headerGroup) => (
@@ -732,6 +866,10 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                     height={virtualize ? rowHeight : undefined}
                                     onClick={onRowClick}
                                     selected={selectable ? row.getIsSelected() : undefined}
+                                    tree={treeMode ? {
+                                        expanded: row.getCanExpand() ? row.getIsExpanded() : undefined,
+                                        ...siblingInfo!.get(row.id)!
+                                    } : undefined}
                                     cells={row.getVisibleCells()}
                                     columnSizing={columnSizing}
                                 />
@@ -767,7 +905,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                         <div className={styles.bar}>
                             {showPageCount && (
                                 <Tag>
-                                    Showing {table.getRowModel().rows.length.toLocaleString()} of{' '}
+                                    Showing {rows.filter((row) => row.depth === 0).length.toLocaleString()} of{' '}
                                     {table.getRowCount().toLocaleString()} rows
                                 </Tag>
                             )}
