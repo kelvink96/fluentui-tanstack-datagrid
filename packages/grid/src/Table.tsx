@@ -65,10 +65,13 @@ const columnStyle = (id: string, size: number, columnSizing: ColumnSizingState) 
 const columnLabel = (column: {id: string; columnDef: {header?: unknown}}) =>
     typeof column.columnDef.header === 'string' ? column.columnDef.header : column.id;
 
-/** Checkbox state for the select-all header: all rows on the page, some of them, or none. */
-const pageSelectionState = (table: {getIsAllPageRowsSelected(): boolean; getIsSomePageRowsSelected(): boolean}) => {
-    if (table.getIsAllPageRowsSelected()) return true;
-    return table.getIsSomePageRowsSelected() ? 'mixed' : false;
+/**
+ * Rows the select-all checkbox covers: the selectable rows on show, and in a tree only the top-level ones (children are
+ * selected one by one). Group rows are never selectable. TanStack's own page selection helpers do not follow this rule.
+ */
+const selectAllRows = <TData extends RowData>(table: TanStackTable<GridFeatures, TData>) => {
+    const tree = table.options.getSubRows !== undefined;
+    return table.getRowModel().rows.filter((row) => row.getCanSelect() && (!tree || row.depth === 0));
 };
 
 const shallowEqual = (a: unknown, b: unknown): boolean => {
@@ -81,13 +84,25 @@ const shallowEqual = (a: unknown, b: unknown): boolean => {
 
 const selectionColumn = <TData extends RowData>(): GridColumnDef<TData> => ({
     id: SELECT_COLUMN_ID,
-    header: ({table}) => (
-        <Checkbox
-            aria-label="Select all rows"
-            checked={pageSelectionState(table)}
-            onChange={table.getToggleAllPageRowsSelectedHandler()}
-        />
-    ),
+    header: ({table}) => {
+        const rows = selectAllRows(table);
+        const selectedCount = rows.filter((row) => row.getIsSelected()).length;
+        const allSelected = rows.length > 0 && selectedCount === rows.length;
+        return (
+            <Checkbox
+                aria-label="Select all rows"
+                checked={allSelected ? true : selectedCount > 0 ? 'mixed' : false}
+                onChange={() => table.setRowSelection((old) => {
+                    const next = {...old};
+                    rows.forEach((row) => {
+                        if (allSelected) delete next[row.id];
+                        else next[row.id] = true;
+                    });
+                    return next;
+                })}
+            />
+        );
+    },
     enableSorting: false,
     enableHiding: false,
     enableResizing: false,
@@ -415,7 +430,7 @@ type TableRowProps<TData extends RowData> = {
     /** Passed down so the memoized row re-renders when a column is resized. */
     columnSizing: ColumnSizingState;
     /** Set in tree mode. `expanded` is `undefined` for rows without children. Passed down so the memoized row re-renders. */
-    tree?: {expanded: boolean | undefined; posInSet: number; setSize: number};
+    tree?: {expanded: boolean | undefined; locked: boolean; posInSet: number; setSize: number};
     /** Whether the row's detail panel is open. Passed down so the memoized row (and its toggle) re-renders. */
     detailExpanded?: boolean;
 };
@@ -429,11 +444,13 @@ type ExpanderCellProps<TData extends RowData> = {
     row: Row<GridFeatures, TData>;
     label: string;
     expanded: boolean | undefined;
+    /** While a filter is active every match is shown expanded, so toggling would change nothing the user can see. */
+    locked: boolean;
     children: React.ReactNode;
 };
 
 /** Chevron and indent in front of a tree row's first data cell. Rows without children get a spacer so text lines up. */
-const ExpanderCell = <TData extends RowData>({row, label, expanded, children}: ExpanderCellProps<TData>): ReactElement => {
+const ExpanderCell = <TData extends RowData>({row, label, expanded, locked, children}: ExpanderCellProps<TData>): ReactElement => {
     const styles = useStyles();
     return (
         <div className={styles.expanderCell} style={{paddingInlineStart: `${row.depth * TREE_INDENT_PX}px`}}>
@@ -445,6 +462,7 @@ const ExpanderCell = <TData extends RowData>({row, label, expanded, children}: E
                     size="small"
                     icon={expanded ? <ChevronDownRegular/> : <ChevronRightRegular/>}
                     aria-label={`${expanded ? 'Collapse' : 'Expand'} ${label}`}
+                    disabled={locked}
                     // Keeps a chevron click from also counting as a row click.
                     onClick={(e) => {
                         e.stopPropagation();
@@ -469,12 +487,12 @@ const TableDataRow = <TData extends RowData>({row, onClick, index, height, selec
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTableRowElement>) => {
         // Ignore keys pressed on controls inside the row (buttons, menus, ...).
         if (e.target !== e.currentTarget) return;
-        if (tree && e.key === 'ArrowRight' && tree.expanded === false) {
+        if (tree && e.key === 'ArrowRight' && tree.expanded === false && !tree.locked) {
             e.preventDefault();
             row.toggleExpanded(true);
         } else if (tree && e.key === 'ArrowLeft') {
             e.preventDefault();
-            if (tree.expanded) {
+            if (tree.expanded && !tree.locked) {
                 row.toggleExpanded(false);
             } else if (row.parentId !== undefined) {
                 const parent = Array.from(e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('tr[data-row-id]') ?? [])
@@ -511,7 +529,7 @@ const TableDataRow = <TData extends RowData>({row, onClick, index, height, selec
                     {/* Group rows span every data column; the selection column is left empty. */}
                     {cells[0]?.column.id === SELECT_COLUMN_ID && <TableCell aria-colindex={1} style={selectColumnStyle}/>}
                     <TableCell colSpan={cells.length - (cells[0]?.column.id === SELECT_COLUMN_ID ? 1 : 0)}>
-                        <ExpanderCell row={row} label={String(row.groupingValue)} expanded={tree.expanded}>
+                        <ExpanderCell row={row} label={String(row.groupingValue)} expanded={tree.expanded} locked={tree.locked}>
                             {`${String(row.groupingValue)} (${row.getLeafRows().length})`}
                         </ExpanderCell>
                     </TableCell>
@@ -525,7 +543,7 @@ const TableDataRow = <TData extends RowData>({row, onClick, index, height, selec
                         style={columnStyle(cell.column.id, cell.column.getSize(), columnSizing)}
                     >
                         {tree && cell.id === expanderCellId ? (
-                            <ExpanderCell row={row} label={String(cell.getValue() ?? 'row')} expanded={tree.expanded}>
+                            <ExpanderCell row={row} label={String(cell.getValue() ?? 'row')} expanded={tree.expanded} locked={tree.locked}>
                                 {content}
                             </ExpanderCell>
                         ) : content}
@@ -620,12 +638,20 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const filteringTree = hierarchical && columnFilters.length > 0;
 
     // Groups that were open are not the groups of another grouping.
-    const groupingKey = groupedBy.join(' ');
+    const groupingKey = JSON.stringify(groupedBy);
     const [prevGroupingKey, setPrevGroupingKey] = useState(groupingKey);
     if (prevGroupingKey !== groupingKey) {
         setPrevGroupingKey(groupingKey);
         setOwnExpanded({});
     }
+    // The consumer is told too, which matters when it controls `expanded`. Not on first render.
+    const reportedGroupingKey = useRef(groupingKey);
+    useEffect(() => {
+        if (reportedGroupingKey.current === groupingKey) return;
+        reportedGroupingKey.current = groupingKey;
+        onExpandedChange?.({});
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of grouping matters
+    }, [groupingKey]);
 
     // Go back to the first page when the data set changes (e.g. after searching),
     // otherwise the user can be left on a page that no longer exists.
@@ -714,6 +740,9 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         onColumnFiltersChange: setColumnFilters,
         getSubRows,
         getRowCanExpand: detailMode ? () => true : undefined,
+        // Expansion is reset here (on a grouping change, or a changed row count without getRowId) and nowhere else.
+        // TanStack would also reset it, and tell the consumer, whenever `data` is a new array or a filter changes.
+        autoResetExpanded: false,
         // Rows of a tree are selected one by one, and a group row is only a heading.
         enableSubRowSelection: false,
         enableRowSelection: (row) => !row.getIsGrouped(),
@@ -768,6 +797,11 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
 
     const styles = useStyles();
 
+    // Expanded children are rows too, so they count towards aria-rowcount. Virtualised, TanStack's row count already
+    // includes them, so the top-level rows are counted from the list instead.
+    const shownChildren = hierarchical ? rows.filter((row) => row.depth > 0).length : 0;
+    const topLevelCount = hierarchical && virtualize && !serverSide ? rows.length - shownChildren : table.getRowCount();
+
     // aria-posinset / aria-setsize of each rendered row among its siblings.
     const siblingInfo = useMemo(() => {
         if (!hierarchical) return undefined;
@@ -778,12 +812,11 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             const position = (seen.get(row.parentId) ?? 0) + 1;
             seen.set(row.parentId, position);
             info.set(row.id, row.depth === 0
-                ? {posInSet: pageOffset + position, setSize: table.getRowCount()}
+                ? {posInSet: pageOffset + position, setSize: topLevelCount}
                 : {posInSet: position, setSize: row.getParentRow()?.subRows.length ?? position});
         });
         return info;
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed whenever the rendered rows change
-    }, [hierarchical, rows, virtualize, serverSide, pageIndex, pagination.pageSize]);
+    }, [hierarchical, rows, topLevelCount, virtualize, serverSide, pageIndex, pagination.pageSize]);
 
     const scrollerRef = useRef<HTMLDivElement>(null);
     // eslint-disable-next-line react-hooks/incompatible-library -- the component is not memoised by the compiler, which is what the virtualiser requires
@@ -912,7 +945,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                 <FluentTable
                     {...others}
                     style={{minWidth: `${minTableWidth}px`, ...others.style}}
-                    aria-rowcount={table.getRowCount() + headerGroups.length + openDetailCount}
+                    aria-rowcount={topLevelCount + headerGroups.length + openDetailCount + shownChildren}
                     aria-colcount={visibleColumnCount}
                     aria-busy={loading}
                     role={hierarchical ? 'treegrid' : others.role}
@@ -990,6 +1023,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                     selected={selectable ? row.getIsSelected() : undefined}
                                     tree={hierarchical ? {
                                         expanded: row.getCanExpand() ? row.getIsExpanded() : undefined,
+                                        locked: filteringTree,
                                         ...siblingInfo!.get(row.id)!
                                     } : undefined}
                                     cells={row.getVisibleCells()}

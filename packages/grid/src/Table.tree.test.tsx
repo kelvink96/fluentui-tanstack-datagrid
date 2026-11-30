@@ -1,8 +1,8 @@
-import {render, screen, within} from '@testing-library/react';
+import {act, render, screen, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {FluentProvider, webLightTheme} from '@fluentui/react-components';
 import {axe} from 'vitest-axe';
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Table} from './Table';
 import type {GridColumnDef} from './gridFeatures';
 
@@ -128,6 +128,8 @@ describe('tree grid', () => {
         const {rerender} = renderTree();
         await user.click(screen.getByRole('button', {name: 'Expand Alpha'}));
         rerender(wrap({data: [...tree]}));
+        // TanStack resets expansion in a microtask after the data changes, so look after it has run.
+        await act(async () => {});
         expect(treeNames()).toEqual(['Alpha', 'Alpha one', 'Alpha two', 'Beta', 'Gamma']);
     });
 
@@ -158,5 +160,88 @@ describe('tree grid', () => {
 
         await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
         expect(onSelectionChange).toHaveBeenLastCalledWith([tree[0], child]);
+    });
+    it('keeps expansion after a filter is typed and cleared', async () => {
+        const user = userEvent.setup();
+        renderTree();
+        await user.click(screen.getByRole('button', {name: 'Expand Alpha'}));
+        const filter = screen.getByRole('textbox', {name: 'Filter Name'});
+        await user.type(filter, 'Beta one');
+        await user.clear(filter);
+        await act(async () => {});
+        expect(treeNames()).toEqual(['Alpha', 'Alpha one', 'Alpha two', 'Beta', 'Gamma']);
+    });
+
+    it('does not tell a controlling consumer to reset when the data is replaced', async () => {
+        const onExpandedChange = vi.fn();
+        const {rerender} = renderTree({expanded: {a: true}, onExpandedChange});
+        rerender(wrap({expanded: {a: true}, onExpandedChange, data: [...tree]}));
+        await act(async () => {});
+        expect(onExpandedChange).not.toHaveBeenCalled();
+        expect(treeNames()).toEqual(['Alpha', 'Alpha one', 'Alpha two', 'Beta', 'Gamma']);
+    });
+
+    it('disables the chevrons while a filter shows every match expanded, and ArrowLeft goes to the parent', async () => {
+        const user = userEvent.setup();
+        renderTree();
+        await user.type(screen.getByRole('textbox', {name: 'Filter Name'}), 'Beta one');
+        const chevron = screen.getByRole('button', {name: 'Collapse Beta'});
+        expect(chevron).toBeDisabled();
+        expect(treeNames()).toEqual(['Beta', 'Beta one']);
+
+        rowNamed('Beta').focus();
+        await user.keyboard('{ArrowLeft}');
+        expect(treeNames()).toEqual(['Beta', 'Beta one']);
+
+        rowNamed('Beta one').focus();
+        await user.keyboard('{ArrowLeft}');
+        expect(rowNamed('Beta')).toHaveFocus();
+    });
+
+    it('selects only the top-level rows with select-all, and the header agrees with the rows', async () => {
+        const user = userEvent.setup();
+        const onSelectionChange = vi.fn();
+        renderTree({selectable: true, defaultExpanded: true, onSelectionChange});
+        const header = screen.getByRole('checkbox', {name: 'Select all rows'});
+
+        await user.click(header);
+        expect(onSelectionChange).toHaveBeenLastCalledWith([tree[0], tree[1], tree[2]]);
+        expect(header).toBeChecked();
+
+        // A child was never part of select-all, so selecting one does not change the header.
+        await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+        expect(header).toBeChecked();
+
+        // Unselecting a top-level row makes the header mixed, and clicking it selects the rest again.
+        await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+        expect(header).toBePartiallyChecked();
+        await user.click(header);
+        expect(header).toBeChecked();
+        await user.click(header);
+        expect(header).not.toBeChecked();
+        expect(onSelectionChange.mock.lastCall![0].map((n: TreeNode) => n.id)).toEqual(['a1']);
+    });
+
+    it('keeps aria-rowindex within aria-rowcount when children are shown', () => {
+        renderTree({defaultExpanded: true});
+        const count = Number(screen.getByRole('treegrid').getAttribute('aria-rowcount'));
+        const last = Math.max(...screen.getAllByRole('row').slice(1).map((r) => Number(r.getAttribute('aria-rowindex'))));
+        expect(last).toBeLessThanOrEqual(count);
+        // Three top-level rows, four children and the header row.
+        expect(count).toBe(8);
+    });
+
+    describe('with virtualize', () => {
+        afterEach(() => vi.restoreAllMocks());
+
+        it('counts top-level rows, not expanded ones, for aria-setsize', () => {
+            vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
+            vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+            renderTree({virtualize: true, virtualHeight: 400, rowHeight: 40, defaultExpanded: true});
+            const first = screen.getAllByRole('row').filter((r) => r.hasAttribute('aria-level'))[0];
+            expect(first).toHaveAttribute('aria-level', '1');
+            expect(first).toHaveAttribute('aria-setsize', '3');
+            expect(screen.getByRole('treegrid')).toHaveAttribute('aria-rowcount', '8');
+        });
     });
 });

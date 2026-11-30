@@ -1,4 +1,4 @@
-import {render, screen, within} from '@testing-library/react';
+import {act, render, screen, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {FluentProvider, webLightTheme} from '@fluentui/react-components';
 import {axe} from 'vitest-axe';
@@ -105,5 +105,35 @@ describe('grouping', () => {
         const {container} = renderGrouped();
         await user.click(screen.getByRole('button', {name: 'Expand eng'}));
         expect(await axe(container)).toHaveNoViolations();
+    });
+    it('lets select-all be cleared again, with the header showing the real state', async () => {
+        const user = userEvent.setup();
+        const onSelectionChange = vi.fn();
+        renderGrouped({selectable: true, onSelectionChange});
+        await user.click(screen.getByRole('button', {name: 'Expand eng'}));
+        const header = screen.getByRole('checkbox', {name: 'Select all rows'});
+
+        await user.click(header);
+        expect(header).toBeChecked();
+        await user.click(header);
+        expect(header).not.toBeChecked();
+        expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+    });
+
+    it('keeps groups open when the data is replaced and getRowId is set', async () => {
+        const user = userEvent.setup();
+        const {rerender} = renderGrouped();
+        await user.click(screen.getByRole('button', {name: 'Expand eng'}));
+        rerender(wrap({data: [...people]}));
+        await act(async () => {});
+        expect(firstCells()).toEqual(['eng (3)', 'Ada', 'Bob', 'Eli', 'design (1)', 'ops (1)']);
+    });
+
+    it('tells a controlling consumer when a grouping change collapses the groups', async () => {
+        const onExpandedChange = vi.fn();
+        const {rerender} = renderGrouped({expanded: {'team:eng': true}, onExpandedChange});
+        rerender(wrap({expanded: {'team:eng': true}, onExpandedChange, grouping: ['age']}));
+        await act(async () => {});
+        expect(onExpandedChange).toHaveBeenCalledWith({});
     });
 });
