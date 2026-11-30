@@ -2,7 +2,7 @@ import {useEffect, useMemo, useState} from 'react'
 import type {ExpandedState, PaginationState, SortingState} from '@tanstack/react-table'
 import type {Meta, StoryObj} from '@storybook/react-vite'
 import {fn} from 'storybook/test'
-import {Badge, Button, SearchBox, Text} from '@fluentui/react-components'
+import {Badge, Button, Select, SearchBox, Text} from '@fluentui/react-components'
 
 import {Table} from './Table'
 import type {GridColumnDef} from './gridFeatures'
@@ -254,6 +254,30 @@ export const ExpandableRows: Story = {
             </div>
         ),
     },
+}
+
+function GroupedExample() {
+    const [groupBy, setGroupBy] = useState('role')
+    return (
+        <>
+            <div style={{display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8}}>
+                <label htmlFor="group-by">Group by</label>
+                <Select id="group-by" value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
+                    <option value="">None</option>
+                    <option value="role">Role</option>
+                </Select>
+            </div>
+            <Table<Person> data={people} columns={columns} getRowId={(row) => String(row.id)} grouping={groupBy ? [groupBy] : []} initialPageSize={5}/>
+        </>
+    )
+}
+
+/**
+ * `grouping` gathers rows that share a value under an expandable group row showing the value and its row count. The grouped
+ * column stays visible, group rows cannot be selected, and pages count group rows. Changing `grouping` collapses every group; an empty array shows a flat table.
+ */
+export const GroupedByColumn: Story = {
+    render: () => <GroupedExample/>,
 }
 
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */

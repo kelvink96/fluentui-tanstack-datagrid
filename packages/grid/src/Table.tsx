@@ -140,20 +140,22 @@ const detailToggleColumn = <TData extends RowData>(tableId: string): GridColumnD
 });
 
 
-type ExpansionProps = {getSubRows?: unknown; renderRowDetail?: unknown};
+type ExpansionProps = {getSubRows?: unknown; renderRowDetail?: unknown; grouping?: string[]};
 
 /**
- * Tree grid and detail rows are mutually exclusive: the tree wins when both are set. Warns in development.
+ * Tree grid, detail rows and grouping are mutually exclusive. The first one set, in that order, wins; warns in development.
  */
-const useExpansionMode = ({getSubRows, renderRowDetail}: ExpansionProps): 'tree' | 'detail' | undefined => {
-    const conflict = getSubRows !== undefined && renderRowDetail !== undefined;
+const useExpansionMode = ({getSubRows, renderRowDetail, grouping}: ExpansionProps): 'tree' | 'detail' | 'group' | undefined => {
+    const requested = [getSubRows !== undefined, renderRowDetail !== undefined, Boolean(grouping?.length)];
+    const conflict = requested.filter(Boolean).length > 1;
     useEffect(() => {
         if (conflict && import.meta.env?.DEV) {
-            console.warn('Table: getSubRows and renderRowDetail are mutually exclusive; renderRowDetail is ignored.');
+            console.warn('Table: getSubRows, renderRowDetail and grouping are mutually exclusive; only the first of them that is set is used.');
         }
     }, [conflict]);
-    if (getSubRows !== undefined) return 'tree';
-    return renderRowDetail !== undefined ? 'detail' : undefined;
+    if (requested[0]) return 'tree';
+    if (requested[1]) return 'detail';
+    return requested[2] ? 'group' : undefined;
 };
 
 const useStyles = makeStyles({
@@ -327,6 +329,13 @@ export type TableProps<TData extends RowData> = Omit<FluentTableProps, 'children
      * combined with `getSubRows` (the tree wins) and is ignored with `virtualize`, which needs rows of one height.
      */
     renderRowDetail?: (row: Row<GridFeatures, TData>) => ReactNode;
+    /**
+     * Ids of the columns to group rows by, outermost first. Rows with the same value are gathered under an expandable
+     * group row showing the value and the number of rows (`Engineering (12)`); the grouped column stays visible.
+     * Group rows cannot be selected, and pages count group rows. Changing `grouping` collapses every group.
+     * Cannot be combined with `getSubRows` or `renderRowDetail`, which win over it. An empty array means no grouping.
+     */
+    grouping?: string[];
     /** Which rows are expanded, keyed by row id (`true` for all). Makes expansion controlled. */
     expanded?: ExpandedState;
     /** Called with the new expanded state when the user expands or collapses a row. */
@@ -410,6 +419,8 @@ type TableRowProps<TData extends RowData> = {
     /** Whether the row's detail panel is open. Passed down so the memoized row (and its toggle) re-renders. */
     detailExpanded?: boolean;
 };
+
+const NO_GROUPING: string[] = [];
 
 /** Indent in pixels per level of a tree row. */
 const TREE_INDENT_PX = 20;
@@ -495,7 +506,17 @@ const TableDataRow = <TData extends RowData>({row, onClick, index, height, selec
             data-row-id={tree ? row.id : undefined}
             className={interactive ? styles.focusVisible : undefined}
         >
-            {cells.map((cell, cellIndex) => {
+            {tree && row.getIsGrouped() ? (
+                <>
+                    {/* Group rows span every data column; the selection column is left empty. */}
+                    {cells[0]?.column.id === SELECT_COLUMN_ID && <TableCell aria-colindex={1} style={selectColumnStyle}/>}
+                    <TableCell colSpan={cells.length - (cells[0]?.column.id === SELECT_COLUMN_ID ? 1 : 0)}>
+                        <ExpanderCell row={row} label={String(row.groupingValue)} expanded={tree.expanded}>
+                            {`${String(row.groupingValue)} (${row.getLeafRows().length})`}
+                        </ExpanderCell>
+                    </TableCell>
+                </>
+            ) : cells.map((cell, cellIndex) => {
                 const content = flexRender(cell.column.columnDef.cell, cell.getContext());
                 return (
                     <TableCell
@@ -544,6 +565,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         rowHeight = DEFAULT_ROW_HEIGHT_PX,
         getSubRows: requestedSubRows,
         renderRowDetail,
+        grouping,
         expanded: controlledExpanded,
         onExpandedChange,
         defaultExpanded = false,
@@ -576,8 +598,12 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
 
     const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
-    const mode = useExpansionMode({getSubRows: requestedSubRows, renderRowDetail});
+    const mode = useExpansionMode({getSubRows: requestedSubRows, renderRowDetail, grouping});
     const treeMode = mode === 'tree';
+    const groupMode = mode === 'group';
+    // Both nest rows under rows that expand, so they share the treegrid role, levels and keyboard handling.
+    const hierarchical = treeMode || groupMode;
+    const groupedBy = groupMode ? grouping! : NO_GROUPING;
     const getSubRows = treeMode ? requestedSubRows : undefined;
     // Rows of a detail panel have to be one height for the virtualiser, so they are not offered with it.
     const detailMode = mode === 'detail' && !virtualize;
@@ -591,7 +617,15 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     };
     // Filters are held here, not inside the table, because a tree that is being filtered shows its matches expanded.
     const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-    const filteringTree = treeMode && columnFilters.length > 0;
+    const filteringTree = hierarchical && columnFilters.length > 0;
+
+    // Groups that were open are not the groups of another grouping.
+    const groupingKey = groupedBy.join(' ');
+    const [prevGroupingKey, setPrevGroupingKey] = useState(groupingKey);
+    if (prevGroupingKey !== groupingKey) {
+        setPrevGroupingKey(groupingKey);
+        setOwnExpanded({});
+    }
 
     // Go back to the first page when the data set changes (e.g. after searching),
     // otherwise the user can be left on a page that no longer exists.
@@ -604,7 +638,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             // Without getRowId, row ids are positions in `data`, so a selection no longer points at the same rows.
             if (!getRowId) setRowSelection({});
             // Likewise for expansion, which is held here and so is not reset by the table itself.
-            if (!getRowId && treeMode) setOwnExpanded({});
+            if (!getRowId && hierarchical) setOwnExpanded({});
         }
     }
 
@@ -626,7 +660,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     // that are on other pages.
     const knownRows = useRef(new Map<string, TData>());
     const selectedEntries = (selection: RowSelectionState): [string, TData][] => {
-        const coreRows = table.getCoreRowModel().rows;
+        // Every row, including the children of tree rows, which are not in `rows`.
+        const coreRows = table.getCoreRowModel().flatRows;
         if (!serverSide) return coreRows.filter((row) => selection[row.id]).map((row) => [row.id, row.original]);
         coreRows.forEach((row) => knownRows.current.set(row.id, row.original));
         // Rows that are neither on this page nor selected can never be reported, so do not keep them.
@@ -679,6 +714,11 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         onColumnFiltersChange: setColumnFilters,
         getSubRows,
         getRowCanExpand: detailMode ? () => true : undefined,
+        // Rows of a tree are selected one by one, and a group row is only a heading.
+        enableSubRowSelection: false,
+        enableRowSelection: (row) => !row.getIsGrouped(),
+        // Leave the grouped column where the consumer put it, rather than moving it to the front.
+        groupedColumnMode: false,
         // Pages count top-level rows, so a parent never ends up on a different page from its children.
         paginateExpandedRows: false,
         // Keep the parents of matching children, so a match is never shown without its context.
@@ -693,6 +733,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
             sorting,
             rowSelection,
             columnFilters,
+            grouping: groupedBy,
             expanded: filteringTree ? true : expanded
         }
         // autoResetPageIndex: false, // turn off page index reset when sorting or filtering
@@ -729,7 +770,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
 
     // aria-posinset / aria-setsize of each rendered row among its siblings.
     const siblingInfo = useMemo(() => {
-        if (!treeMode) return undefined;
+        if (!hierarchical) return undefined;
         const pageOffset = virtualize && !serverSide ? 0 : pageIndex * pagination.pageSize;
         const seen = new Map<string | undefined, number>();
         const info = new Map<string, {posInSet: number; setSize: number}>();
@@ -742,7 +783,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         });
         return info;
         // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed whenever the rendered rows change
-    }, [treeMode, rows, virtualize, serverSide, pageIndex, pagination.pageSize]);
+    }, [hierarchical, rows, virtualize, serverSide, pageIndex, pagination.pageSize]);
 
     const scrollerRef = useRef<HTMLDivElement>(null);
     // eslint-disable-next-line react-hooks/incompatible-library -- the component is not memoised by the compiler, which is what the virtualiser requires
@@ -874,7 +915,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                     aria-rowcount={table.getRowCount() + headerGroups.length + openDetailCount}
                     aria-colcount={visibleColumnCount}
                     aria-busy={loading}
-                    role={treeMode ? 'treegrid' : others.role}
+                    role={hierarchical ? 'treegrid' : others.role}
                 >
                     <TableHeader className={virtualize ? styles.stickyHeader : undefined}>
                         {headerGroups.map((headerGroup) => (
@@ -947,7 +988,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                     height={virtualize ? rowHeight : undefined}
                                     onClick={onRowClick}
                                     selected={selectable ? row.getIsSelected() : undefined}
-                                    tree={treeMode ? {
+                                    tree={hierarchical ? {
                                         expanded: row.getCanExpand() ? row.getIsExpanded() : undefined,
                                         ...siblingInfo!.get(row.id)!
                                     } : undefined}

@@ -147,4 +147,16 @@ describe('tree grid', () => {
         const firstRow = screen.getAllByRole('row')[1];
         expect(within(within(firstRow).getAllByRole('cell')[0]).getByRole('button', {name: /Expand/})).toBeInTheDocument();
     });
+    it('selects tree rows independently and reports selected children', async () => {
+        const user = userEvent.setup();
+        const onSelectionChange = vi.fn();
+        renderTree({selectable: true, defaultExpanded: true, onSelectionChange});
+        const child = tree[0].children![0];
+
+        await user.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+        expect(onSelectionChange).toHaveBeenLastCalledWith([child]);
+
+        await user.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+        expect(onSelectionChange).toHaveBeenLastCalledWith([tree[0], child]);
+    });
 });
