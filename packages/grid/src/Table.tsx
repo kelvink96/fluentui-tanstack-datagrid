@@ -599,6 +599,9 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const pagination = controlledPagination ?? ownPagination;
     const sorting = controlledSorting ?? ownSorting;
     const {pageIndex} = pagination;
+    // Rows on later pages continue the numbering of the pages before them, so aria-rowindex agrees with aria-rowcount.
+    // A client-side virtualised table has no pages: its rows are the whole list.
+    const rowIndexOffset = virtualize && !serverSide ? 0 : pageIndex * pagination.pageSize;
 
     const setPagination = (updater: Updater<PaginationState>) => {
         const next = typeof updater === 'function' ? updater(pagination) : updater;
@@ -805,18 +808,17 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     // aria-posinset / aria-setsize of each rendered row among its siblings.
     const siblingInfo = useMemo(() => {
         if (!hierarchical) return undefined;
-        const pageOffset = virtualize && !serverSide ? 0 : pageIndex * pagination.pageSize;
         const seen = new Map<string | undefined, number>();
         const info = new Map<string, {posInSet: number; setSize: number}>();
         rows.forEach((row) => {
             const position = (seen.get(row.parentId) ?? 0) + 1;
             seen.set(row.parentId, position);
             info.set(row.id, row.depth === 0
-                ? {posInSet: pageOffset + position, setSize: topLevelCount}
+                ? {posInSet: rowIndexOffset + position, setSize: topLevelCount}
                 : {posInSet: position, setSize: row.getParentRow()?.subRows.length ?? position});
         });
         return info;
-    }, [hierarchical, rows, topLevelCount, virtualize, serverSide, pageIndex, pagination.pageSize]);
+    }, [hierarchical, rows, topLevelCount, rowIndexOffset]);
 
     const scrollerRef = useRef<HTMLDivElement>(null);
     // eslint-disable-next-line react-hooks/incompatible-library -- the component is not memoised by the compiler, which is what the virtualiser requires
@@ -847,7 +849,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         if (domIndex === -1) return;
 
         const last = virtualize ? rows.length - 1 : domRows.length - 1;
-        const current = virtualize ? Number((e.target as HTMLElement).getAttribute('aria-rowindex')) - 1 : domIndex;
+        const current = virtualize ? Number((e.target as HTMLElement).getAttribute('aria-rowindex')) - 1 - rowIndexOffset : domIndex;
         let target: number;
         switch (e.key) {
             case 'ArrowDown':
@@ -877,7 +879,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
 
     const focusPendingRow = () => {
         if (pendingFocusIndex.current === null) return;
-        const row = regionRef.current?.querySelector<HTMLElement>(`tbody tr[aria-rowindex="${pendingFocusIndex.current + 1}"]`);
+        const row = regionRef.current?.querySelector<HTMLElement>(`tbody tr[aria-rowindex="${pendingFocusIndex.current + 1 + rowIndexOffset}"]`);
         if (!row) return;
         pendingFocusIndex.current = null;
         row.focus();
@@ -1010,7 +1012,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                             const row = rows[index];
                             const detailOpen = detailMode && row.getIsExpanded();
                             // Detail rows are rows too, so every row after one is pushed down in aria-rowindex.
-                            const rowIndex = index + detailRowsBefore;
+                            const rowIndex = index + detailRowsBefore + rowIndexOffset;
                             if (detailOpen) detailRowsBefore += 1;
                             return (
                                 <Fragment key={row.id}>

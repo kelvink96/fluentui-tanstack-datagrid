@@ -640,6 +640,32 @@ describe('Table', () => {
             expect(headerWidth('Age')).toBe('');
         });
 
+        describe('when the browser renders a column wider than its default size', () => {
+            const RENDERED_PX = 300;
+            beforeEach(() => {
+                // jsdom has no layout: report the width an auto-sized "Name" header would have in a browser.
+                vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+                    const width = this.tagName === 'TH' && this.textContent?.includes('Name') ? RENDERED_PX : 0;
+                    return {width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({})};
+                });
+            });
+            afterEach(() => vi.restoreAllMocks());
+
+            it('starts a drag from the rendered width, not the default size', () => {
+                renderTable();
+                drag(handle('Name'), 100, 150);
+                expect(headerWidth('Name')).toBe('350px');
+            });
+
+            it('starts a keyboard resize from the rendered width', async () => {
+                const user = userEvent.setup();
+                renderTable();
+                handle('Name').focus();
+                await user.keyboard('{ArrowRight}');
+                expect(headerWidth('Name')).toBe('310px');
+            });
+        });
+
         it('does not shrink a column below the minimum width when dragging', () => {
             renderTable();
             drag(handle('Name'), 100, 0);
@@ -1152,10 +1178,38 @@ describe('Table', () => {
             });
         });
 
+        it('keeps arrow-key navigation working on a later server-side page', async () => {
+            const user = userEvent.setup();
+            renderVirtual({data: big.slice(0, 50), rowCount: 5000, pagination: {pageIndex: 2, pageSize: 50}, onRowClick: vi.fn()});
+            const rows = bodyRows();
+            expect(rows[0]).toHaveAttribute('aria-rowindex', '101');
+            rows[0].focus();
+            await user.keyboard('{ArrowDown}');
+            expect(bodyRows()[1]).toHaveFocus();
+            await user.keyboard('{ArrowUp}');
+            expect(bodyRows()[0]).toHaveFocus();
+        });
+
         it('leaves tables without virtualize unchanged', () => {
             renderTable({data: big});
             expect(bodyRows()).toHaveLength(10);
             expect(screen.getByRole('navigation', {name: 'Pagination'})).toBeInTheDocument();
+        });
+    });
+    describe('aria-rowindex on later pages', () => {
+        const rowIndexes = () => screen.getAllByRole('row').slice(1).map((r) => r.getAttribute('aria-rowindex'));
+
+        it('continues from the previous pages in server-side mode', () => {
+            renderTable({data: data.slice(0, 2), rowCount: 30, pagination: {pageIndex: 3, pageSize: 2}});
+            expect(rowIndexes()).toEqual(['7', '8']);
+        });
+
+        it('continues from the previous pages with client-side pagination', async () => {
+            const user = userEvent.setup();
+            renderTable({initialPageSize: 2});
+            expect(rowIndexes()).toEqual(['1', '2']);
+            await user.click(screen.getByRole('button', {name: 'Next page'}));
+            expect(rowIndexes()).toEqual(['3']);
         });
     });
 });
