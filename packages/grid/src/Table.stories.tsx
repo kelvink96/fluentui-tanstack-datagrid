@@ -235,6 +235,27 @@ export const TreeGridControlled: Story = {
     render: () => <TreeGridControlledExample/>,
 }
 
+const activity = ['Updated profile', 'Reviewed a pull request', 'Joined a design critique', 'Closed three tickets']
+
+/**
+ * `renderRowDetail` adds a leading toggle column and shows a panel under the row when it is open (accordion style).
+ * The toggle is a button with `aria-expanded` and `aria-controls`, and the panel can hold any content. Not available with `virtualize`.
+ */
+export const ExpandableRows: Story = {
+    args: {
+        initialPageSize: 5,
+        getRowId: (row) => String(row.id),
+        renderRowDetail: (row) => (
+            <div style={{padding: 8}}>
+                <Text weight="semibold">Recent activity for {row.original.name}</Text>
+                <ul style={{margin: '4px 0 0', paddingInlineStart: 20}}>
+                    {activity.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+            </div>
+        ),
+    },
+}
+
 /** Use the Theme item in the toolbar to switch between light and dark for any story. This one starts dark. */
 export const DarkTheme: Story = {
     globals: {theme: 'dark'},

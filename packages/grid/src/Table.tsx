@@ -25,7 +25,7 @@ import {
 } from '@fluentui/react-components';
 import {ArrowNextFilled, TableSettingsRegular, ArrowPreviousFilled, ChevronDownRegular, ChevronLeftFilled, ChevronRightFilled, ChevronRightRegular} from '@fluentui/react-icons';
 import {useVirtualizer} from '@tanstack/react-virtual';
-import {memo, ReactElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {Fragment, memo, ReactElement, ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from "react";
 
 import {Cell, ColumnFiltersState, ColumnSizingState, ExpandedState, flexRender, Header, PaginationState, Row, RowData, RowSelectionState, SortingState, Table as TanStackTable, Updater, useTable} from '@tanstack/react-table';
 import {Empty} from './Empty';
@@ -47,6 +47,8 @@ const KEYBOARD_RESIZE_STEP_PX = 10;
 
 const SELECT_COLUMN_ID = 'select';
 const SELECT_COLUMN_WIDTH_PX = 48;
+/** Leading column holding the expand/collapse button of rows with a detail panel. Same fixed width as the selection column. */
+const DETAIL_COLUMN_ID = 'detail-toggle';
 const selectColumnStyle = {
     width: `${SELECT_COLUMN_WIDTH_PX}px`,
     minWidth: `${SELECT_COLUMN_WIDTH_PX}px`,
@@ -55,7 +57,7 @@ const selectColumnStyle = {
 
 /** Fixed width for the selection column, the resized width for a resized column, and none (auto) otherwise. */
 const columnStyle = (id: string, size: number, columnSizing: ColumnSizingState) => {
-    if (id === SELECT_COLUMN_ID) return selectColumnStyle;
+    if (id === SELECT_COLUMN_ID || id === DETAIL_COLUMN_ID) return selectColumnStyle;
     return columnSizing[id] === undefined ? undefined : {width: `${size}px`};
 };
 
@@ -100,6 +102,59 @@ const selectionColumn = <TData extends RowData>(): GridColumnDef<TData> => ({
         </span>
     )
 });
+
+/** Text for screen readers only, used where a header has no visible text. */
+const visuallyHidden = {
+    position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0
+} as const;
+
+/** DOM id of a row's detail panel. Row ids come from consumers, so anything unsafe in an id is replaced. */
+const detailRowId = (tableId: string, rowId: string) => `${tableId}-detail-${rowId.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+
+/** Column with a button that shows or hides the row's detail panel. `tableId` makes `aria-controls` unique per table. */
+const detailToggleColumn = <TData extends RowData>(tableId: string): GridColumnDef<TData> => ({
+    id: DETAIL_COLUMN_ID,
+    header: () => <span style={visuallyHidden}>Details</span>,
+    enableSorting: false,
+    enableHiding: false,
+    enableResizing: false,
+    cell: ({row}) => {
+        const expanded = row.getIsExpanded();
+        const label = String(row.getAllCells().find((cell) => cell.column.id !== SELECT_COLUMN_ID && cell.column.id !== DETAIL_COLUMN_ID)?.getValue() ?? 'row');
+        return (
+            <Button
+                appearance="transparent"
+                size="small"
+                icon={expanded ? <ChevronDownRegular/> : <ChevronRightRegular/>}
+                aria-label={`${expanded ? 'Collapse' : 'Expand'} details for ${label}`}
+                aria-expanded={expanded}
+                aria-controls={detailRowId(tableId, row.id)}
+                // Keeps a toggle click from also counting as a row click.
+                onClick={(e) => {
+                    e.stopPropagation();
+                    row.toggleExpanded();
+                }}
+            />
+        );
+    }
+});
+
+
+type ExpansionProps = {getSubRows?: unknown; renderRowDetail?: unknown};
+
+/**
+ * Tree grid and detail rows are mutually exclusive: the tree wins when both are set. Warns in development.
+ */
+const useExpansionMode = ({getSubRows, renderRowDetail}: ExpansionProps): 'tree' | 'detail' | undefined => {
+    const conflict = getSubRows !== undefined && renderRowDetail !== undefined;
+    useEffect(() => {
+        if (conflict && import.meta.env?.DEV) {
+            console.warn('Table: getSubRows and renderRowDetail are mutually exclusive; renderRowDetail is ignored.');
+        }
+    }, [conflict]);
+    if (getSubRows !== undefined) return 'tree';
+    return renderRowDetail !== undefined ? 'detail' : undefined;
+};
 
 const useStyles = makeStyles({
     expanderCell: {
@@ -267,6 +322,11 @@ export type TableProps<TData extends RowData> = Omit<FluentTableProps, 'children
      * expanded. Pass `getRowId` so expansion and selection survive the data being replaced.
      */
     getSubRows?: (row: TData) => TData[] | undefined;
+    /**
+     * Renders a panel under a row, opened by a toggle button in a leading column (accordion style). Cannot be
+     * combined with `getSubRows` (the tree wins) and is ignored with `virtualize`, which needs rows of one height.
+     */
+    renderRowDetail?: (row: Row<GridFeatures, TData>) => ReactNode;
     /** Which rows are expanded, keyed by row id (`true` for all). Makes expansion controlled. */
     expanded?: ExpandedState;
     /** Called with the new expanded state when the user expands or collapses a row. */
@@ -347,6 +407,8 @@ type TableRowProps<TData extends RowData> = {
     columnSizing: ColumnSizingState;
     /** Set in tree mode. `expanded` is `undefined` for rows without children. Passed down so the memoized row re-renders. */
     tree?: {expanded: boolean | undefined; posInSet: number; setSize: number};
+    /** Whether the row's detail panel is open. Passed down so the memoized row (and its toggle) re-renders. */
+    detailExpanded?: boolean;
 };
 
 /** Indent in pixels per level of a tree row. */
@@ -480,7 +542,8 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         virtualize = false,
         virtualHeight = DEFAULT_VIRTUAL_HEIGHT_PX,
         rowHeight = DEFAULT_ROW_HEIGHT_PX,
-        getSubRows,
+        getSubRows: requestedSubRows,
+        renderRowDetail,
         expanded: controlledExpanded,
         onExpandedChange,
         defaultExpanded = false,
@@ -513,7 +576,12 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
 
     const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
-    const treeMode = getSubRows !== undefined;
+    const mode = useExpansionMode({getSubRows: requestedSubRows, renderRowDetail});
+    const treeMode = mode === 'tree';
+    const getSubRows = treeMode ? requestedSubRows : undefined;
+    // Rows of a detail panel have to be one height for the virtualiser, so they are not offered with it.
+    const detailMode = mode === 'detail' && !virtualize;
+    const tableId = useId();
     const [ownExpanded, setOwnExpanded] = useState<ExpandedState>(defaultExpanded ? true : {});
     const expanded = controlledExpanded ?? ownExpanded;
     const handleExpandedChange = (updater: Updater<ExpandedState>) => {
@@ -586,9 +654,13 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                 filterFn: 'includesString' as const,
                 ...column
             }));
-            return selectable ? [selectionColumn<TData>(), ...sized] : sized;
+            const leading: GridColumnDef<TData>[] = [
+                ...(selectable ? [selectionColumn<TData>()] : []),
+                ...(detailMode ? [detailToggleColumn<TData>(tableId)] : [])
+            ];
+            return [...leading, ...sized];
         },
-        [selectable, columns]
+        [selectable, detailMode, tableId, columns]
     );
 
     const regionRef = useRef<HTMLDivElement>(null);
@@ -606,6 +678,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
         onExpandedChange: handleExpandedChange,
         onColumnFiltersChange: setColumnFilters,
         getSubRows,
+        getRowCanExpand: detailMode ? () => true : undefined,
         // Pages count top-level rows, so a parent never ends up on a different page from its children.
         paginateExpandedRows: false,
         // Keep the parents of matching children, so a match is never shown without its context.
@@ -682,6 +755,9 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     });
     const virtualItems = virtualize ? virtualizer.getVirtualItems() : [];
     const renderedIndexes = virtualize ? virtualItems.map((item) => item.index) : rows.map((_, index) => index);
+    const openDetailCount = detailMode ? renderedIndexes.filter((index) => rows[index].getIsExpanded()).length : 0;
+    // Open detail panels among the rows rendered so far, while the rows are being rendered.
+    let detailRowsBefore = 0;
     const spaceAbove = virtualItems[0]?.start ?? 0;
     const spaceBelow = virtualizer.getTotalSize() - (virtualItems[virtualItems.length - 1]?.end ?? 0);
 
@@ -742,7 +818,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
     const hideableColumns = table.getAllLeafColumns().filter((column) => column.getCanHide());
     const columnSizing = table.state.columnSizing;
     const minTableWidth = table.getVisibleLeafColumns()
-        .reduce((sum, column) => sum + (column.id === SELECT_COLUMN_ID ? SELECT_COLUMN_WIDTH_PX : column.getSize()), 0);
+        .reduce((sum, column) => sum + (column.id === SELECT_COLUMN_ID || column.id === DETAIL_COLUMN_ID ? SELECT_COLUMN_WIDTH_PX : column.getSize()), 0);
 
     // A server-side page can legitimately have no rows (for example while the next one loads).
     const isEmpty = serverSide ? rowCount === 0 : data.length === 0;
@@ -795,7 +871,7 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                 <FluentTable
                     {...others}
                     style={{minWidth: `${minTableWidth}px`, ...others.style}}
-                    aria-rowcount={table.getRowCount() + headerGroups.length}
+                    aria-rowcount={table.getRowCount() + headerGroups.length + openDetailCount}
                     aria-colcount={visibleColumnCount}
                     aria-busy={loading}
                     role={treeMode ? 'treegrid' : others.role}
@@ -858,11 +934,16 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                         {virtualize && spaceAbove > 0 && <SpacerRow height={spaceAbove} colSpan={visibleColumnCount}/>}
                         {renderedIndexes.map((index) => {
                             const row = rows[index];
+                            const detailOpen = detailMode && row.getIsExpanded();
+                            // Detail rows are rows too, so every row after one is pushed down in aria-rowindex.
+                            const rowIndex = index + detailRowsBefore;
+                            if (detailOpen) detailRowsBefore += 1;
                             return (
+                                <Fragment key={row.id}>
                                 <MemoizedTableRow
-                                    key={row.id}
                                     row={row}
-                                    index={index}
+                                    index={rowIndex}
+                                    detailExpanded={detailMode ? detailOpen : undefined}
                                     height={virtualize ? rowHeight : undefined}
                                     onClick={onRowClick}
                                     selected={selectable ? row.getIsSelected() : undefined}
@@ -873,6 +954,12 @@ export const Table = <TData extends RowData>(props: TableProps<TData>): ReactEle
                                     cells={row.getVisibleCells()}
                                     columnSizing={columnSizing}
                                 />
+                                {detailOpen && (
+                                    <TableRow id={detailRowId(tableId, row.id)} aria-rowindex={rowIndex + 2}>
+                                        <TableCell colSpan={visibleColumnCount}>{renderRowDetail?.(row)}</TableCell>
+                                    </TableRow>
+                                )}
+                                </Fragment>
                             );
                         })}
                         {virtualize && spaceBelow > 0 && <SpacerRow height={spaceBelow} colSpan={visibleColumnCount}/>}
