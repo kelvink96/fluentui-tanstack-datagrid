@@ -23,3 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 storybook-static
+
+# Local PR screenshots and working files
+.scratch/
